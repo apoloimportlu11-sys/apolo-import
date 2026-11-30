@@ -42,12 +42,20 @@ export function amalieCategoryOrderIndex(categoriaOrLine?: string | null): numbe
   const key = normalizeCategoryKey(categoriaOrLine || "");
   if (!key) return -1;
   if (ORDER_BY_KEY.has(key)) return ORDER_BY_KEY.get(key)!;
+  // Prefijo largo: las 3 categorías "GASOLINA MULTIGRADOS…" comparten ~28 chars.
+  let bestIdx = -1;
+  let bestLen = 0;
   for (const [known, idx] of ORDER_BY_KEY) {
-    if (key.startsWith(known.slice(0, 28)) || known.startsWith(key.slice(0, 28))) {
-      return idx;
+    const n = Math.min(key.length, known.length);
+    if (n < 36) continue;
+    if (key.startsWith(known.slice(0, n)) || known.startsWith(key.slice(0, n))) {
+      if (n > bestLen) {
+        bestLen = n;
+        bestIdx = idx;
+      }
     }
   }
-  return -1;
+  return bestIdx;
 }
 
 export function isAmalieBrand(brand?: string | null): boolean {

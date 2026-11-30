@@ -43,6 +43,7 @@ export function mapRowToProduct(item: Record<string, unknown>): Product {
     id: String(item.id || ""),
     name: normalizeViscosityLabel(String(item.name || "Producto")),
     line: short || defaultCatalogLine(brand, type),
+    short_description: short || undefined,
     code: String(item.slug || item.id || "APL-001"),
     brand,
     viscosity,

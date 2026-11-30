@@ -22,6 +22,7 @@ import {
   getBrandChipVisual,
   getOfficialBrandStage,
   getPresentationVisual,
+  isEconomyCatalogProduct,
 } from "@/lib/catalog/display";
 import {
   activePresentations,
@@ -85,6 +86,7 @@ function CatalogProductCardInner({
     : null;
   const subcategoryText = product.subcategory || subcategory?.name || null;
   const topBadgeText = formatViscosityBadge(product.viscosity);
+  const showEconomyBadge = isEconomyCatalogProduct(product);
   const packOptions = presentationsOfProduct(product);
   const primaryPack = activePresentations(packOptions)[0];
   const packRange = presentationRangeLabel(packOptions, product.presentation);
@@ -282,6 +284,11 @@ function CatalogProductCardInner({
                   >
                     {product.brand || "Apolo"}
                   </span>
+                  {showEconomyBadge ? (
+                    <span className="rounded-full border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                      Económico
+                    </span>
+                  ) : null}
                   <StockStatusBadge level={level} variant="inline" />
                   {topBadgeText ? (
                     <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
@@ -375,17 +382,24 @@ function CatalogProductCardInner({
           />
 
         <div className="@container flex h-full min-w-0 flex-col p-2.5 sm:p-3">
-          <div className="mb-2 flex h-6 min-w-0 items-center justify-between gap-1.5">
-            <span
-              className="max-w-[58%] truncate rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
-              style={{
-                backgroundColor: tone.soft,
-                borderColor: `${tone.accent}55`,
-                color: tone.text,
-              }}
-            >
-              {product.brand || "Apolo"}
-            </span>
+          <div className="mb-2 flex min-h-6 min-w-0 flex-wrap items-center justify-between gap-1.5">
+            <div className="flex min-w-0 max-w-[72%] flex-wrap items-center gap-1">
+              <span
+                className="max-w-full truncate rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                style={{
+                  backgroundColor: tone.soft,
+                  borderColor: `${tone.accent}55`,
+                  color: tone.text,
+                }}
+              >
+                {product.brand || "Apolo"}
+              </span>
+              {showEconomyBadge ? (
+                <span className="shrink-0 rounded-full border border-emerald-500/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                  Económico
+                </span>
+              ) : null}
+            </div>
             {level !== "ok" ? (
               <StockStatusBadge level={level} variant="inline" />
             ) : topBadgeText ? (

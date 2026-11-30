@@ -412,6 +412,7 @@ function buildProducts(catalog) {
         const categoryTitle = cleanSpaces(categoria);
         attributes.catalog_category = categoryTitle;
         attributes.catalog_category_order = String(categoryIndex);
+        if (/ECONOMICO/i.test(categoryTitle)) attributes.tier = "economico";
 
         map.set(key, {
           id,

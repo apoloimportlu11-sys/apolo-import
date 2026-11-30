@@ -43,12 +43,21 @@ export function bsiCategoryOrderIndex(categoriaOrLine?: string | null): number {
   const key = normalizeCategoryKey(categoriaOrLine || "");
   if (!key) return -1;
   if (ORDER_BY_KEY.has(key)) return ORDER_BY_KEY.get(key)!;
+  // Evitar colisiones (DESENGRASANTES vs DESENGRASANTE DE CADENA): mejor coincidencia.
+  let bestIdx = -1;
+  let bestLen = 0;
   for (const [known, idx] of ORDER_BY_KEY) {
-    if (key.startsWith(known.slice(0, 18)) || known.startsWith(key.slice(0, 18))) {
-      return idx;
+    if (key === known) return idx;
+    const prefixLen = Math.min(key.length, known.length);
+    if (prefixLen < 12) continue;
+    if (key.startsWith(known) || known.startsWith(key)) {
+      if (prefixLen > bestLen) {
+        bestLen = prefixLen;
+        bestIdx = idx;
+      }
     }
   }
-  return -1;
+  return bestIdx;
 }
 
 export function isBsiBrand(brand?: string | null): boolean {

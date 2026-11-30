@@ -1,6 +1,7 @@
 import type { Product } from "@/lib/products-data";
 import type { ManagedLineGroup } from "@/lib/product-grouping";
 import {
+  catalogCategoryOrderPriority,
   getLineSortPriority,
   getProductLineCategory,
 } from "@/lib/product-grouping";
@@ -218,14 +219,16 @@ export function filterAndSortCatalogProducts(
     const brandA = officialBrandRank(a.brand);
     const brandB = officialBrandRank(b.brand);
     if (brandA !== brandB) return brandA - brandB;
-    const prioA = getLineSortPriority(
-      getProductLineCategory(a, lineGroupsById),
-      lineGroupsById
-    );
-    const prioB = getLineSortPriority(
-      getProductLineCategory(b, lineGroupsById),
-      lineGroupsById
-    );
+    const attrA = catalogCategoryOrderPriority(a);
+    const attrB = catalogCategoryOrderPriority(b);
+    const prioA =
+      attrA != null
+        ? attrA
+        : getLineSortPriority(getProductLineCategory(a, lineGroupsById), lineGroupsById);
+    const prioB =
+      attrB != null
+        ? attrB
+        : getLineSortPriority(getProductLineCategory(b, lineGroupsById), lineGroupsById);
     if (prioA !== prioB) return prioA - prioB;
     const orderA = a.sort_order || 0;
     const orderB = b.sort_order || 0;

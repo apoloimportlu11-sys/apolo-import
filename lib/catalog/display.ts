@@ -242,6 +242,42 @@ export function formatViscosityBadge(visc?: string | null): string | null {
   return clean || null;
 }
 
+/**
+ * Grasas / líneas "nacional económico" de Overts (y equivalentes).
+ * Muestra la etiqueta verde "Económico" en la tarjeta.
+ */
+export function isEconomyCatalogProduct(product: {
+  name?: string | null;
+  short_description?: string | null;
+  subcategory?: string | null;
+  line?: string | null;
+  attributes?: Record<string, string> | null;
+}): boolean {
+  const tier = String(product.attributes?.tier || product.attributes?.line_tier || "")
+    .trim()
+    .toLowerCase();
+  if (tier === "economico" || tier === "económico" || tier === "economy") return true;
+
+  const blob = [
+    product.attributes?.catalog_category,
+    product.short_description,
+    product.line,
+    product.subcategory,
+    product.name,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+
+  return (
+    /\bECONOMIC/.test(blob) ||
+    /\bECONOMICO\b/.test(blob) ||
+    /\(BASICA\)/.test(blob)
+  );
+}
+
 /** Productos por página: evita un scroll excesivo en el catálogo. */
 export const CATALOG_PAGE_SIZE = 12;
 

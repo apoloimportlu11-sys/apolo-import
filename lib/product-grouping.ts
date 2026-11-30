@@ -94,12 +94,28 @@ export const LINE_PRIORITY: Record<string, number> = {
   "General / Otros": 99,
 };
 
+/**
+ * Prioridad de sección según attributes.catalog_category_order del JSON
+ * (Overts 0..n, Amalie 100+n, 3BSI 200+n).
+ */
+export function catalogCategoryOrderPriority(p?: LineCategorizable | null): number | null {
+  if (!p) return null;
+  const raw = p.attributes?.catalog_category_order;
+  if (raw == null || String(raw).trim() === "") return null;
+  const idx = Number(raw);
+  if (!Number.isFinite(idx)) return null;
+  if (isOvertsBrand(p.brand)) return idx;
+  if (isAmalieBrand(p.brand)) return 100 + idx;
+  if (isBsiBrand(p.brand)) return 200 + idx;
+  return idx;
+}
+
 /** Prioridad de una línea para ordenar secciones/productos (menor = primero). */
 export function getLineSortPriority(
   lineName: string,
   lineGroupsById?: Map<string, ManagedLineGroup>
 ): number {
-  // Categorías Excel Overts / Amalie: mismo orden que sus JSON de catálogo.
+  // Categorías Excel Overts / Amalie / 3BSI: mismo orden que sus JSON de catálogo.
   const overtsIdx = overtsCategoryOrderIndex(lineName);
   if (overtsIdx >= 0) return overtsIdx;
   const amalieIdx = amalieCategoryOrderIndex(lineName);
@@ -564,8 +580,12 @@ export function groupProductsByLine<T extends LineCategorizable>(
   );
 
   entries.sort((a, b) => {
-    const prioA = getLineSortPriority(a.lineName, lineGroupsById);
-    const prioB = getLineSortPriority(b.lineName, lineGroupsById);
+    const fromAttrA = catalogCategoryOrderPriority(a.products[0]);
+    const fromAttrB = catalogCategoryOrderPriority(b.products[0]);
+    const prioA =
+      fromAttrA != null ? fromAttrA : getLineSortPriority(a.lineName, lineGroupsById);
+    const prioB =
+      fromAttrB != null ? fromAttrB : getLineSortPriority(b.lineName, lineGroupsById);
     if (prioA !== prioB) return prioA - prioB;
     return a.lineName.localeCompare(b.lineName);
   });
