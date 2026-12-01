@@ -31,8 +31,7 @@ export default function RutaDetailPage() {
   const { role, userId } = useAdminRole();
 
   const canManage = role === "admin" || role === "supervisor" || role === "almacen";
-  const canDeliver =
-    canManage || role === "repartidor" || (role === "almacen");
+  const canDeliver = canManage || role === "repartidor";
 
   const [route, setRoute] = useState<RouteDetail | null>(null);
   const [loading, setLoading] = useState(true);
