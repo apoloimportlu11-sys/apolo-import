@@ -188,11 +188,19 @@ export default function CodigosBarrasPage() {
       const code = barcodeValue(item).toLowerCase();
       const hay = `${item.name} ${item.brand || ""} ${item.slug} ${item.id} ${item.presentation || ""} ${code}`.toLowerCase();
       if (hay.includes(q)) return true;
-      // Pegar URL del QR en el buscador del listado
-      const ref = q.includes("/productos/") ? q.split("/productos/").pop()?.split(/[?#]/)[0] : "";
+      // Pegar URL del QR en el buscador del listado (?bc= o /productos/id)
+      const bc = q.match(/[?&#]bc=([^&#\s]+)/i)?.[1];
+      const pathRef = q.includes("/productos/")
+        ? q.split("/productos/").pop()?.split(/[?#]/)[0]
+        : "";
+      const ref = bc || pathRef;
       if (ref) {
-        const r = decodeURIComponent(ref).toLowerCase();
-        return item.id.toLowerCase() === r || item.slug.toLowerCase() === r;
+        try {
+          const r = decodeURIComponent(ref).toLowerCase();
+          return item.id.toLowerCase() === r || item.slug.toLowerCase() === r;
+        } catch {
+          return false;
+        }
       }
       return false;
     });
@@ -959,7 +967,7 @@ export default function CodigosBarrasPage() {
               ) : (
                 <p className="rounded-xl border border-[var(--admin-line)] bg-[var(--admin-subtle)] px-3 py-2 text-[11px] text-[var(--admin-muted)]">
                   {symbology === "qr"
-                    ? "QR dual: el cliente abre la ficha web; en admin se descuenta stock. + marca apolo / overts / valtrom."
+                    ? "QR dual: el cliente abre el catálogo; en admin se identifica el producto y se descuenta stock. + marca apolo / overts / valtrom."
                     : "Code128 interno (solo admin). Layout + marca apolo / overts / valtrom."}
                 </p>
               )}
@@ -987,7 +995,7 @@ export default function CodigosBarrasPage() {
               </p>
             )}
             <p className="mt-3 text-[11px] leading-relaxed text-[var(--admin-faint)]">
-              QR = URL del producto (cliente → tienda; admin → inventario). Preferido: imprimir directo; si falla, PNG 100% o BLE.
+              QR = catálogo con id oculto (cliente → /productos; admin → inventario). Preferido: imprimir directo; si falla, PNG 100% o BLE.
             </p>
           </div>
 

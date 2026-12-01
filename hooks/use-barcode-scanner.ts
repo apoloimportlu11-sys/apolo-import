@@ -71,7 +71,7 @@ export function useBarcodeScanner({
       bufferRef.current += event.key;
       lastKeyAtRef.current = now;
 
-      // URLs tipo https://apolo-import.vercel.app/productos/{uuid} ~80–120 chars.
+      // URLs tipo https://apolo-import.vercel.app/productos?bc={uuid} ~80–120 chars.
       if (bufferRef.current.length > 256) {
         bufferRef.current = bufferRef.current.slice(-256);
       }

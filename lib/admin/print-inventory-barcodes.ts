@@ -25,14 +25,14 @@ export function getBarcodeSiteUrl(): string {
 }
 
 /**
- * URL pública del producto (lo que escanea el cliente con el celular).
- * Preferimos `id` estable para que el admin siempre lo encuentre.
+ * URL del QR (cliente → catálogo; admin lee `bc` para identificar el producto).
+ * No usa `/productos/{id}` para no abrir la ficha de detalle en el celular.
  */
 export function productPublicUrl(item: InventoryBarcodeItem): string {
   const pathId = String(item.id || item.slug || "")
     .trim()
     .replace(/^\/+/, "");
-  return `${getBarcodeSiteUrl()}/productos/${encodeURIComponent(pathId)}`;
+  return `${getBarcodeSiteUrl()}/productos?bc=${encodeURIComponent(pathId)}`;
 }
 
 /** Contenido del símbolo: QR → URL web; Code128 → código interno corto. */
@@ -119,8 +119,12 @@ const NEUTRAL_MARK: BrandMark = (() => {
 export function normalizeScanCode(raw: string): string {
   const trimmed = String(raw || "").trim();
   if (!trimmed) return "";
-  // QR dual: conservar URL de ficha intacta (cliente abre web; admin la resuelve).
-  if (/^https?:\/\//i.test(trimmed) || /\/productos\//i.test(trimmed)) {
+  // QR dual: conservar URL intacta (catálogo ?bc=… o ficha vieja /productos/…).
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    /\/productos/i.test(trimmed) ||
+    /[?&#]bc=/i.test(trimmed)
+  ) {
     return trimmed.replace(/\s+/g, "");
   }
   return trimmed.toUpperCase().replace(/\s+/g, "-");
@@ -229,26 +233,37 @@ export function getLabelSize(id: LabelSizeId = "40x20"): LabelSize {
   return LABEL_SIZES.find((s) => s.id === id) || LABEL_SIZES[0];
 }
 
-/** Extrae slug/id si el escaneo es una URL de ficha `/productos/...`. */
+/** Extrae id/slug del escaneo: `?bc=`, ficha vieja `/productos/{id}`, etc. */
 export function parseProductRefFromScan(scanned: string): string | null {
   const raw = String(scanned || "").trim();
   if (!raw) return null;
 
+  const decodeRef = (value: string) => {
+    try {
+      return decodeURIComponent(value).trim();
+    } catch {
+      return value.trim();
+    }
+  };
+
+  // QR actual: /productos?bc={id} (cliente abre catálogo; admin usa bc)
+  const bcMatch = raw.match(/[?&#]bc=([^&#\s]+)/i);
+  if (bcMatch?.[1]) return decodeRef(bcMatch[1]);
+
   // Más robusto que URL(): sirve aunque el lector recorte el inicio del host.
   const pathMatch = raw.match(/\/productos\/([^/?#\s]+)/i);
-  if (pathMatch?.[1]) {
-    try {
-      return decodeURIComponent(pathMatch[1]).trim();
-    } catch {
-      return pathMatch[1].trim();
-    }
-  }
+  if (pathMatch?.[1]) return decodeRef(pathMatch[1]);
 
   try {
-    if (/^https?:\/\//i.test(raw)) {
-      const asUrl = new URL(raw);
+    if (/^https?:\/\//i.test(raw) || raw.includes("/productos")) {
+      const asUrl = new URL(raw, getBarcodeSiteUrl());
+      const fromQuery =
+        asUrl.searchParams.get("bc") ||
+        asUrl.searchParams.get("p") ||
+        asUrl.searchParams.get("product");
+      if (fromQuery) return decodeRef(fromQuery);
       const match = asUrl.pathname.match(/\/productos\/([^/?#]+)/i);
-      if (match?.[1]) return decodeURIComponent(match[1]).trim();
+      if (match?.[1]) return decodeRef(match[1]);
     }
   } catch {
     // no era URL
@@ -288,8 +303,8 @@ function matchItemByRef(
 
 /**
  * Busca producto por QR/código.
- * - Cliente: el QR es la URL `/productos/{id}`
- * - Admin: esa misma URL (o códigos internos viejos) identifica el producto
+ * - Cliente: el QR abre el catálogo `/productos?bc={id}`
+ * - Admin: lee `bc` (o rutas/códigos viejos) y muestra el producto + stock
  */
 export function findProductByBarcode(
   items: InventoryBarcodeItem[],
