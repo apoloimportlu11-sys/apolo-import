@@ -1,6 +1,7 @@
 # Features
 
 ## Completed
+- Nosotros → Valtrom: sim 3D con falla → extracción → instalación Valtrom → marcha óptima (explode 3D + panel de pasos + cambio gráfico); tarjeta al tamaño de Apolo/Overts. `v8-brand.html?brand=valtrom`, `about.tsx` (2026-11-30).
 - Overts catálogo completo: 74 productos / 138 presentaciones; al filtrar Overts las 23 secciones salen en orden del JSON (`catalog_category`). `overts-catalog-order.ts` + sync `scripts/sync-overts-catalog.js` (2026-11-28).
 - Amalie catálogo: 10 productos / 13 presentaciones, 7 categorías en orden del JSON. Sync `scripts/sync-amalie-catalog.js` + `amalie-catalog-order.ts` + `amalie-catalog-seed.ts` (2026-11-28).
 - 3BSI recreado desde `productos_3bsi.json`: borra previos y carga 9 productos / 20 presentaciones en 8 secciones (DESENGRASANTES → … → REMOVEDOR DE OXIDO). `scripts/sync-3bsi-catalog.js` (2026-11-28).

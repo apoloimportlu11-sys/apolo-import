@@ -46,7 +46,7 @@ const HOUSE_BRANDS = [
     tagline: "Repuestos y componentes",
     focus: "Autopartes y componentes de durabilidad",
     description:
-      "Marca principal de repuestos y autopartes: complemento natural del lubricante para el mantenimiento integral del vehículo.",
+      "Cuando un componente deja de funcionar, el repuesto Valtrom lo vuelve a poner en marcha con más estabilidad y durabilidad: el complemento natural del lubricante para el mantenimiento integral.",
     href: "/productos?brand=Valtrom",
     accent: "#A855F7",
   },
@@ -76,8 +76,8 @@ type BrandKey = "apolo" | "overts" | "valtrom";
 
 const BRAND_SIM_SRC: Record<BrandKey, string> = {
   apolo: "/sims/taper-brand.html?v=10",
-  overts: "/sims/v8-brand.html?brand=overts&v=7",
-  valtrom: "/sims/v8-brand.html?brand=valtrom&v=7",
+  overts: "/sims/v8-brand.html?brand=overts&v=11",
+  valtrom: "/sims/v8-brand.html?brand=valtrom&v=11",
 };
 
 function BrandEngineStage({
@@ -437,7 +437,8 @@ export function About() {
             const logo = houseLogos[brand.key];
             const reverse = index % 2 === 1;
 
-            const isFeatureSim = brand.key === "apolo" || brand.key === "overts";
+            const isFeatureSim =
+              brand.key === "apolo" || brand.key === "overts" || brand.key === "valtrom";
 
             return (
               <article
