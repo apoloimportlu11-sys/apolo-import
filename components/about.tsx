@@ -437,24 +437,15 @@ export function About() {
             const logo = houseLogos[brand.key];
             const reverse = index % 2 === 1;
 
-            const isFeatureSim =
-              brand.key === "apolo" || brand.key === "overts" || brand.key === "valtrom";
-
             return (
               <article
                 key={brand.key}
                 className={cn(
-                  "relative mx-auto grid max-w-[1400px] overflow-hidden border-y border-border/70 bg-card sm:rounded-3xl sm:border lg:grid-cols-2",
-                  isFeatureSim ? "lg:min-h-[560px]" : "lg:min-h-[440px]",
+                  "relative mx-auto grid max-w-[1400px] overflow-hidden border-y border-border/70 bg-card sm:rounded-3xl sm:border lg:grid-cols-2 lg:min-h-[560px]",
                   reverse && "lg:[&>*:first-child]:order-2"
                 )}
               >
-                <div
-                  className={cn(
-                    "relative isolate lg:min-h-full",
-                    isFeatureSim ? "min-h-[360px] sm:min-h-[440px]" : "min-h-[280px] sm:min-h-[340px]"
-                  )}
-                >
+                <div className="relative isolate min-h-[360px] sm:min-h-[440px] lg:min-h-full">
                   <BrandEngineStage
                     brand={brand.key}
                     poster={stage}
@@ -463,9 +454,7 @@ export function About() {
                   <div
                     className="pointer-events-none absolute inset-0 z-10"
                     style={{
-                      background: isFeatureSim
-                        ? `linear-gradient(160deg, ${brand.accent}18 0%, transparent 52%, rgba(0,0,0,0.28) 100%)`
-                        : `linear-gradient(160deg, ${brand.accent}40 0%, transparent 42%, rgba(0,0,0,0.62) 100%)`,
+                      background: `linear-gradient(160deg, ${brand.accent}18 0%, transparent 52%, rgba(0,0,0,0.28) 100%)`,
                     }}
                   />
                   <div className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-4 bg-gradient-to-t from-black/70 to-transparent p-5 pt-16 sm:p-6">
