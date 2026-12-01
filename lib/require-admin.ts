@@ -30,7 +30,7 @@ export async function requireAdmin(): Promise<RequireAdminResult> {
   return { ok: true, email: user.email };
 }
 
-/** Cualquier rol de panel: admin | editor | vendor | almacen. */
+/** Cualquier rol de panel staff (incl. supervisor y repartidor). */
 export async function requireStaff(): Promise<RequireStaffResult> {
   const supabase = await createServerSupabase();
 

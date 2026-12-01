@@ -6,6 +6,7 @@ import { resolveStaffRole, type StaffRole } from "@/lib/admin-role";
 
 export function useAdminRole() {
   const [role, setRole] = useState<StaffRole | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -20,6 +21,7 @@ export function useAdminRole() {
         if (!user) {
           if (!cancelled) {
             setRole(null);
+            setUserId(null);
             setLoading(false);
           }
           return;
@@ -27,11 +29,13 @@ export function useAdminRole() {
         const staff = await resolveStaffRole(supabase, user);
         if (!cancelled) {
           setRole(staff);
+          setUserId(user.id);
           setLoading(false);
         }
       } catch {
         if (!cancelled) {
           setRole(null);
+          setUserId(null);
           setLoading(false);
         }
       }
@@ -42,5 +46,5 @@ export function useAdminRole() {
     };
   }, []);
 
-  return { role, loading };
+  return { role, userId, loading };
 }

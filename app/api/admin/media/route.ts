@@ -25,11 +25,17 @@ function isImageName(name: string) {
 }
 
 function canManage(role: string | null | undefined) {
-  return role === "admin" || role === "vendor" || role === "almacen" || role === "editor";
+  return (
+    role === "admin" ||
+    role === "vendor" ||
+    role === "almacen" ||
+    role === "editor" ||
+    role === "supervisor"
+  );
 }
 
 function canWrite(role: string | null | undefined) {
-  return role === "admin" || role === "vendor" || role === "almacen";
+  return role === "admin" || role === "vendor" || role === "almacen" || role === "supervisor";
 }
 
 async function listStorageGalleryFallback(): Promise<MediaAsset[]> {

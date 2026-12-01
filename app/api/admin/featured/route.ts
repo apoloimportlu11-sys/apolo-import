@@ -10,7 +10,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ message: staff.message }, { status: staff.status });
     }
 
-    if (!staff.role || !["admin", "vendor", "almacen"].includes(staff.role)) {
+    if (!staff.role || !["admin", "vendor", "almacen", "supervisor"].includes(staff.role)) {
       return NextResponse.json(
         { message: "Tu rol no puede marcar productos destacados." },
         { status: 403 }

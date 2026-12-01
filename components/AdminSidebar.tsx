@@ -25,6 +25,15 @@ import {
   Bot,
   Images,
   Barcode,
+  MapPinned,
+  Building2,
+  UserRound,
+  MapPin,
+  ShoppingCart,
+  ClipboardCheck,
+  ArrowLeftRight,
+  Route,
+  PieChart,
 } from "lucide-react";
 import { createBrowserSupabase } from "@/lib/supabase-client";
 import { ADMIN_SIDEBAR_KEY } from "@/lib/admin-theme";
@@ -49,6 +58,20 @@ const groups: { label: string; items: NavItem[] }[] = [
       { href: "/admin/reportes", label: "Reportes", icon: BarChart3 },
       { href: "/admin/cotizaciones", label: "Cotizaciones", icon: ClipboardList },
       { href: "/admin/asistente", label: "Asistente IA", icon: Bot },
+    ],
+  },
+  {
+    label: "Logística",
+    items: [
+      { href: "/admin/logistica", label: "Centro logístico", icon: MapPinned, exact: true },
+      { href: "/admin/logistica/almacenes", label: "Almacenes", icon: Building2 },
+      { href: "/admin/logistica/clientes", label: "Clientes", icon: UserRound },
+      { href: "/admin/logistica/visitas", label: "Visitas", icon: MapPin },
+      { href: "/admin/logistica/pedidos", label: "Pedidos", icon: ShoppingCart },
+      { href: "/admin/logistica/picking", label: "Picking", icon: ClipboardCheck },
+      { href: "/admin/logistica/transferencias", label: "Transferencias", icon: ArrowLeftRight },
+      { href: "/admin/logistica/rutas", label: "Rutas", icon: Route },
+      { href: "/admin/logistica/reportes", label: "Reportes logísticos", icon: PieChart },
     ],
   },
   {

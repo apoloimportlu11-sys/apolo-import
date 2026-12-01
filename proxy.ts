@@ -13,7 +13,8 @@ function redirectToLogin(req: NextRequest) {
 }
 
 /**
- * Protege /admin: sesión Supabase + rol staff (admin | editor | vendor).
+ * Protege /admin: sesión Supabase + rol staff
+ * (admin | editor | vendor | almacen | supervisor | repartidor).
  * Restringe rutas según matriz en lib/admin-permissions.ts.
  */
 export async function proxy(req: NextRequest) {

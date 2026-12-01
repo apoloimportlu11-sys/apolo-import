@@ -330,6 +330,12 @@ function roleFocus(role: StaffRole): string {
   if (role === "almacen") {
     return `Enfoque ALMACÉN: valida stock/presentaciones de lo cotizado y avisa bajo mínimo. Puedes ayudar al vendedor con disponibilidad.`;
   }
+  if (role === "supervisor") {
+    return `Enfoque SUPERVISOR: prioriza operación (cotizaciones, stock, almacenes) y resume riesgos para el equipo.`;
+  }
+  if (role === "repartidor") {
+    return `Enfoque REPARTIDOR: responde solo sobre entregas y disponibilidad general; no inventes rutas ni pedidos inexistentes.`;
+  }
   if (role === "editor") {
     return `Enfoque EDITOR: orienta sobre catálogo; si hay cotización, resume productos sin inventar datos técnicos.`;
   }

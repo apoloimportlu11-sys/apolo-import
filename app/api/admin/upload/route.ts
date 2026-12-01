@@ -38,7 +38,7 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!staff.role || !["admin", "vendor", "almacen"].includes(staff.role)) {
+    if (!staff.role || !["admin", "vendor", "almacen", "supervisor"].includes(staff.role)) {
       return NextResponse.json(
         { message: "Tu rol no puede subir fotos de productos." },
         { status: 403 }

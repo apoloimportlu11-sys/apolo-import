@@ -25,7 +25,7 @@ export interface UserProfile {
   id: string;
   name: string;
   email: string;
-  role: "admin" | "editor" | "vendor" | "almacen" | "cliente";
+  role: "admin" | "editor" | "vendor" | "almacen" | "supervisor" | "repartidor" | "cliente";
   is_active: boolean;
   created_at: string;
   updated_at?: string;
@@ -283,7 +283,7 @@ export default function UsuariosPage() {
 
   async function handleRoleChange(
     id: string,
-    newRole: "admin" | "editor" | "vendor" | "almacen" | "cliente"
+    newRole: UserProfile["role"]
   ) {
     const target = users.find((u) => u.id === id);
     if (isProtectedOwnerAdmin(target?.email)) {
@@ -467,9 +467,11 @@ export default function UsuariosPage() {
                         >
                           <option value="cliente">Cliente / Consumidor</option>
                           <option value="admin">Administrador (Total)</option>
+                          <option value="supervisor">Supervisor (Operaciones)</option>
                           <option value="editor">Editor (Contenido)</option>
                           <option value="vendor">Vendedor (Catálogo)</option>
                           <option value="almacen">Almacén (Inventario)</option>
+                          <option value="repartidor">Repartidor (Entregas)</option>
                         </select>
                       </td>
 
@@ -589,9 +591,11 @@ export default function UsuariosPage() {
                 >
                   <option value="cliente">Cliente / Consumidor (Acceso estándar)</option>
                   <option value="admin">Administrador (Acceso total)</option>
+                  <option value="supervisor">Supervisor (Operaciones y logística)</option>
                   <option value="editor">Editor de Contenido</option>
                   <option value="vendor">Vendedor (Catálogo y cotizaciones)</option>
                   <option value="almacen">Almacén (Inventario)</option>
+                  <option value="repartidor">Repartidor (Rutas y entregas)</option>
                 </select>
                 {isEditing && isProtectedOwnerAdmin(currentUser.email) && (
                   <p className="mt-1.5 text-[11px] text-[#C7940A]">

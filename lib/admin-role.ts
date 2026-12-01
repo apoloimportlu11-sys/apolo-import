@@ -54,7 +54,7 @@ export async function resolveIsAdmin(
   return role === "admin";
 }
 
-/** Rol de staff con acceso al panel: admin | editor | vendor. */
+/** Rol de staff con acceso al panel (ver StaffRole en admin-permissions). */
 export async function resolveStaffRole(
   supabase: SupabaseClient,
   user?: Pick<User, "id" | "email"> | null

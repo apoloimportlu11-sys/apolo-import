@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { ArrowLeft, Bot, Copy, Loader2, MapPin, Phone, UserRound } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft, Bot, Copy, Loader2, MapPin, Phone, ShoppingCart, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { createBrowserSupabase } from "@/lib/supabase-client";
 import { fetchQuoteByCode, updateQuoteStatus, type QuoteRow, type QuoteStatus } from "@/lib/quotes";
 import { openAdminAssist } from "@/components/QuoteInboxProvider";
+import { useAdminRole } from "@/hooks/use-admin-role";
+import { convertQuoteToOrder } from "@/lib/logistics/orders";
 
 const STATUS_LABEL: Record<QuoteStatus, string> = {
   nueva: "Nueva",
@@ -33,11 +35,14 @@ const STATUS_CLASS: Record<QuoteStatus, string> = {
 
 export default function AdminQuoteDetailPage() {
   const params = useParams<{ code: string }>();
+  const router = useRouter();
   const code = decodeURIComponent(params.code || "");
   const supabase = useMemo(() => createBrowserSupabase(), []);
+  const { userId } = useAdminRole();
   const [quote, setQuote] = useState<QuoteRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [converting, setConverting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -76,6 +81,30 @@ export default function AdminQuoteDetailPage() {
       toast.success(`${label} copiado`);
     } catch {
       toast.error("No se pudo copiar");
+    }
+  }
+
+  async function onConvertToOrder() {
+    if (!quote) return;
+    if (quote.converted_order_id) {
+      toast.message("Esta cotización ya tiene pedido");
+      return;
+    }
+    setConverting(true);
+    try {
+      const order = await convertQuoteToOrder(supabase, quote, { sellerUserId: userId });
+      toast.success(`Pedido ${order.code} creado`);
+      setQuote({ ...quote, converted_order_id: order.id, status: "cerrada" });
+      router.push(`/admin/logistica/pedidos/${order.code}`);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "No se pudo convertir";
+      if (/orders|converted_order/i.test(message)) {
+        toast.error("Falta ejecutar supabase_logistics_orders.sql en Supabase");
+      } else {
+        toast.error(message);
+      }
+    } finally {
+      setConverting(false);
     }
   }
 
@@ -196,6 +225,25 @@ export default function AdminQuoteDetailPage() {
             <Bot className="h-3.5 w-3.5 text-[#C7940A]" />
             Analizar con IA
           </button>
+          {quote.converted_order_id ? (
+            <Link
+              href="/admin/logistica/pedidos"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm font-medium text-emerald-300"
+            >
+              <ShoppingCart className="h-3.5 w-3.5" />
+              Ya convertida a pedido
+            </Link>
+          ) : (
+            <button
+              type="button"
+              disabled={converting || items.length === 0}
+              onClick={() => void onConvertToOrder()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--admin-accent)] px-3 py-2 text-sm font-semibold text-black hover:opacity-90 disabled:opacity-60"
+            >
+              {converting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShoppingCart className="h-3.5 w-3.5" />}
+              Convertir a pedido
+            </button>
+          )}
         </div>
       </div>
 

@@ -57,11 +57,22 @@ const nextConfig = {
   },
 
   // Evita que writes de debug/agent en .cursor disparen Fast Refresh / ChunkLoadError
-  webpack: (config, { dev }) => {
+  webpack: (config, { dev, isServer }) => {
     if (dev) {
       config.watchOptions = {
         ...config.watchOptions,
         ignored: /node_modules|\.git|\.cursor|\.agents|agent-transcripts/,
+      };
+    }
+    if (!isServer) {
+      config.resolve = config.resolve || {};
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        fs: false,
+        path: false,
+        stream: false,
+        crypto: false,
+        zlib: false,
       };
     }
     return config;

@@ -105,7 +105,7 @@ export async function GET(req: Request) {
     if (!staff.ok) {
       return NextResponse.json({ message: staff.message }, { status: staff.status });
     }
-    if (!staff.role || !["admin", "vendor", "almacen", "editor"].includes(staff.role)) {
+    if (!staff.role || !["admin", "vendor", "almacen", "editor", "supervisor"].includes(staff.role)) {
       return NextResponse.json({ message: "Sin permiso para ver la galería." }, { status: 403 });
     }
 
@@ -152,7 +152,7 @@ export async function DELETE(req: Request) {
     if (!staff.ok) {
       return NextResponse.json({ message: staff.message }, { status: staff.status });
     }
-    if (!staff.role || !["admin", "vendor", "almacen"].includes(staff.role)) {
+    if (!staff.role || !["admin", "vendor", "almacen", "supervisor"].includes(staff.role)) {
       return NextResponse.json({ message: "Tu rol no puede borrar imágenes." }, { status: 403 });
     }
 
@@ -193,7 +193,7 @@ export async function POST(req: Request) {
     if (!staff.ok) {
       return NextResponse.json({ message: staff.message }, { status: staff.status });
     }
-    if (!staff.role || !["admin", "vendor", "almacen"].includes(staff.role)) {
+    if (!staff.role || !["admin", "vendor", "almacen", "supervisor"].includes(staff.role)) {
       return NextResponse.json({ message: "Tu rol no puede gestionar la galería." }, { status: 403 });
     }
 

@@ -15,6 +15,7 @@ export type QuoteRow = {
   items: QuoteItem[];
   total_items: number;
   notes?: string | null;
+  converted_order_id?: string | null;
   created_at: string;
   updated_at: string;
 };
