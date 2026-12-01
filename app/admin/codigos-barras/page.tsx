@@ -3,13 +3,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Barcode,
+  Bluetooth,
+  Camera,
   CheckSquare,
+  Cable,
   Download,
   FileImage,
   FolderOpen,
   Loader2,
+  Minus,
+  Package,
   Printer,
   Save,
+  ScanBarcode,
   Search,
   Square,
   Eye,
@@ -18,23 +24,38 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createBrowserSupabase } from "@/lib/supabase-client";
+import { adjustStock } from "@/lib/inventory";
+import { realtimeBus } from "@/lib/realtime-bus";
 import {
+  barcodePayload,
   barcodeValue,
   deleteSavedBarcodeBatch,
   downloadBarcodeLabelsHtml,
   downloadBarcodeLabelsPng,
+  findProductByBarcode,
   LABEL_SIZES,
   listSavedBarcodeBatches,
+  normalizeScanCode,
   printInventoryBarcodes,
+  resolveBrandMark,
   saveBarcodeBatch,
   type BarcodeLabelTheme,
   type BarcodePrintOptions,
+  type BarcodeSymbology,
   type InventoryBarcodeItem,
   type LabelSizeId,
   type SavedBarcodeBatch,
 } from "@/lib/admin/print-inventory-barcodes";
+import {
+  isThermalDirectPrintSupported,
+  printThermalDirect,
+  type ThermalLabelJob,
+} from "@/lib/admin/thermal-direct-print";
 import { BarcodeLabelPreview } from "@/components/admin/barcode-label-preview";
 import { matchOfficialBrand } from "@/lib/catalog/display";
+import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
+import { useCameraBarcode } from "@/hooks/use-camera-barcode";
+import { brandMarkIconSvg, getBrandMarkDef } from "@/lib/admin/barcode-brand-marks";
 
 type BrandFilter = "all" | "house" | "apolo" | "overts" | "valtrom" | "other";
 
@@ -42,15 +63,11 @@ const fieldClass =
   "h-10 w-full rounded-lg border border-[var(--admin-line)] bg-[var(--admin-input)] px-3 text-sm text-[var(--admin-ink)] focus:border-[var(--admin-accent)] focus:outline-none";
 
 const THEME_OPTIONS: { value: BarcodeLabelTheme; label: string; hint: string }[] = [
-  {
-    value: "auto",
-    label: "Por marca (B/N)",
-    hint: "Cabecera APOLO / OVERTS / VALTROM en negro según el producto",
-  },
-  { value: "apolo", label: "Forzar Apolo", hint: "Todas las etiquetas con marca APOLO" },
-  { value: "overts", label: "Forzar Overts", hint: "Todas las etiquetas con marca OVERTS" },
-  { value: "valtrom", label: "Forzar Valtrom", hint: "Todas las etiquetas con marca VALTROM" },
-  { value: "neutral", label: "Neutra", hint: "Cabecera APOLO IMPORT" },
+  { value: "auto", label: "Por marca", hint: "apolo / overts / valtrom según el producto" },
+  { value: "apolo", label: "Forzar Apolo", hint: "Todas con «apolo»" },
+  { value: "overts", label: "Forzar Overts", hint: "Todas con «overts»" },
+  { value: "valtrom", label: "Forzar Valtrom", hint: "Todas con «valtrom»" },
+  { value: "neutral", label: "Neutra", hint: "Todas con «apolo»" },
 ];
 
 function matchesBrandFilter(item: InventoryBarcodeItem, filter: BrandFilter) {
@@ -72,17 +89,27 @@ export default function CodigosBarrasPage() {
   const [onlyActive, setOnlyActive] = useState(true);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [theme, setTheme] = useState<BarcodeLabelTheme>("auto");
-  const [labelSize, setLabelSize] = useState<LabelSizeId>("50x30");
+  const [labelSize, setLabelSize] = useState<LabelSizeId>("40x20");
+  const [symbology, setSymbology] = useState<BarcodeSymbology>("qr");
   const [copies, setCopies] = useState(1);
   const [showPrice, setShowPrice] = useState(false);
   const [showStock, setShowStock] = useState(false);
   const [showBrandMark, setShowBrandMark] = useState(true);
-  const [showSkuText, setShowSkuText] = useState(true);
+  const [showSkuText, setShowSkuText] = useState(false);
+  const [directPrinting, setDirectPrinting] = useState(false);
+  const thermalSupport = useMemo(() => isThermalDirectPrintSupported(), []);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [batches, setBatches] = useState<SavedBarcodeBatch[]>([]);
   const [batchName, setBatchName] = useState("");
+  const [scanEnabled, setScanEnabled] = useState(true);
+  const [manualScan, setManualScan] = useState("");
+  const [scannedItem, setScannedItem] = useState<InventoryBarcodeItem | null>(null);
+  const [scanQty, setScanQty] = useState(1);
+  const [deducting, setDeducting] = useState(false);
+  const [lastScanCode, setLastScanCode] = useState<string | null>(null);
+  const scanInputRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -142,13 +169,14 @@ export default function CodigosBarrasPage() {
     () => ({
       theme,
       labelSize,
+      symbology,
       copies,
       showPrice,
       showStock,
       showBrandMark,
       showSkuText,
     }),
-    [theme, labelSize, copies, showPrice, showStock, showBrandMark, showSkuText]
+    [theme, labelSize, symbology, copies, showPrice, showStock, showBrandMark, showSkuText]
   );
 
   const filtered = useMemo(() => {
@@ -157,8 +185,16 @@ export default function CodigosBarrasPage() {
       if (onlyActive && item.is_active === false) return false;
       if (!matchesBrandFilter(item, brandFilter)) return false;
       if (!q) return true;
-      const hay = `${item.name} ${item.brand || ""} ${item.slug} ${item.presentation || ""}`.toLowerCase();
-      return hay.includes(q);
+      const code = barcodeValue(item).toLowerCase();
+      const hay = `${item.name} ${item.brand || ""} ${item.slug} ${item.id} ${item.presentation || ""} ${code}`.toLowerCase();
+      if (hay.includes(q)) return true;
+      // Pegar URL del QR en el buscador del listado
+      const ref = q.includes("/productos/") ? q.split("/productos/").pop()?.split(/[?#]/)[0] : "";
+      if (ref) {
+        const r = decodeURIComponent(ref).toLowerCase();
+        return item.id.toLowerCase() === r || item.slug.toLowerCase() === r;
+      }
+      return false;
     });
   }, [products, search, brandFilter, onlyActive]);
 
@@ -239,37 +275,72 @@ export default function CodigosBarrasPage() {
     return items;
   }
 
-  function handlePrint(scope: "selected" | "visible") {
+  async function handlePrint(scope: "selected" | "visible") {
     const items = resolveScope(scope);
     if (!items) return;
 
     setPrinting(true);
-    const result = printInventoryBarcodes(items, printOptions);
-    setPrinting(false);
-
-    if (!result.ok) {
-      toast.error(result.error || "No se pudo abrir la impresión.");
-      return;
+    try {
+      const result = await printInventoryBarcodes(items, printOptions);
+      if (!result.ok) {
+        toast.error(result.error || "No se pudo abrir la impresión.");
+        return;
+      }
+      toast.success(`Diálogo de impresión listo (${result.count}).`, {
+        description: "Mejor: usa «Imprimir directo» sin drivers, o PNG BIENEX.",
+      });
+    } finally {
+      setPrinting(false);
     }
-
-    toast.success(`Diálogo de impresión listo (${result.count} etiqueta${result.count === 1 ? "" : "s"}).`, {
-      description: `Elige tu impresora portátil y el tamaño ${labelSize.replace("x", " × ")} mm.`,
-    });
   }
 
-  function handleDownloadHtml(scope: "selected" | "visible") {
+  async function handleDownloadHtml(scope: "selected" | "visible") {
     const items = resolveScope(scope);
     if (!items) return;
-    const result = downloadBarcodeLabelsHtml(items, printOptions);
+    const result = await downloadBarcodeLabelsHtml(items, printOptions);
     if (!result.ok) {
       toast.error(result.error || "No se pudo descargar el HTML.");
       return;
     }
-    toast.success(`HTML guardado (${result.count} etiqueta${result.count === 1 ? "" : "s"}).`, {
-      description: result.filename
-        ? `${result.filename} — ábrelo después y pulsa Imprimir.`
-        : "Ábrelo después y pulsa Imprimir.",
-    });
+    toast.success(`HTML guardado (${result.count}).`);
+  }
+
+  function toThermalJobs(items: InventoryBarcodeItem[]): ThermalLabelJob[] {
+    const n = Math.max(1, Math.min(20, copies));
+    const jobs: ThermalLabelJob[] = [];
+    for (const item of items) {
+      const brand = resolveBrandMark(item, theme);
+      const def = getBrandMarkDef(brand.key);
+      for (let i = 0; i < n; i++) {
+        jobs.push({
+          code: barcodePayload(item, symbology),
+          brandName: def.displayName,
+          widthMm: LABEL_SIZES.find((s) => s.id === labelSize)?.widthMm ?? 40,
+          heightMm: LABEL_SIZES.find((s) => s.id === labelSize)?.heightMm ?? 20,
+          copies: 1,
+          symbology,
+        });
+      }
+    }
+    return jobs;
+  }
+
+  async function handleDirectPrint(transport: "serial" | "bluetooth") {
+    const items = resolveScope("selected");
+    if (!items) return;
+    setDirectPrinting(true);
+    try {
+      const result = await printThermalDirect(toThermalJobs(items), transport);
+      if (!result.ok) {
+        toast.error(result.error || "No se pudo imprimir directo.");
+        return;
+      }
+      toast.success(`Enviado a la térmica (${result.count} etiqueta${result.count === 1 ? "" : "s"}).`, {
+        description: "Sin drivers: TSPL por " + (transport === "serial" ? "puerto serie/Bluetooth" : "BLE"),
+      });
+    } finally {
+      setDirectPrinting(false);
+    }
   }
 
   async function handleDownloadPng(scope: "selected" | "visible") {
@@ -282,8 +353,8 @@ export default function CodigosBarrasPage() {
         toast.error(result.error || "No se pudieron generar los PNG.");
         return;
       }
-      toast.success(`${result.count} PNG descargado${result.count === 1 ? "" : "s"}.`, {
-        description: "Guárdalos y ábrelos desde la app de tu impresora cuando quieras.",
+      toast.success(`${result.count} PNG BIENEX listo${result.count === 1 ? "" : "s"}.`, {
+        description: "App BIENEX → 40×20 mm → escala 100%. No agrandar.",
       });
     } finally {
       setSaving(false);
@@ -305,19 +376,22 @@ export default function CodigosBarrasPage() {
     });
   }
 
-  function handlePrintBatch(batch: SavedBarcodeBatch) {
+  async function handlePrintBatch(batch: SavedBarcodeBatch) {
     setPrinting(true);
-    const result = printInventoryBarcodes(batch.items, batch.options || printOptions);
-    setPrinting(false);
-    if (!result.ok) {
-      toast.error(result.error || "No se pudo imprimir el lote.");
-      return;
+    try {
+      const result = await printInventoryBarcodes(batch.items, batch.options || printOptions);
+      if (!result.ok) {
+        toast.error(result.error || "No se pudo imprimir el lote.");
+        return;
+      }
+      toast.success(`Imprimiendo lote «${batch.name}» (${result.count}).`);
+    } finally {
+      setPrinting(false);
     }
-    toast.success(`Imprimiendo lote «${batch.name}» (${result.count}).`);
   }
 
-  function handleDownloadBatchHtml(batch: SavedBarcodeBatch) {
-    const result = downloadBarcodeLabelsHtml(batch.items, batch.options || printOptions);
+  async function handleDownloadBatchHtml(batch: SavedBarcodeBatch) {
+    const result = await downloadBarcodeLabelsHtml(batch.items, batch.options || printOptions);
     if (!result.ok) {
       toast.error(result.error || "No se pudo descargar el lote.");
       return;
@@ -331,6 +405,69 @@ export default function CodigosBarrasPage() {
     toast.success("Lote eliminado.");
   }
 
+  const handleScanLookup = useCallback(
+    (raw: string) => {
+      const code = normalizeScanCode(raw);
+      if (!code) return;
+      setLastScanCode(code);
+      setManualScan(code);
+      const found = findProductByBarcode(products, code);
+      if (!found) {
+        setScannedItem(null);
+        toast.error("Código no encontrado", {
+          description: `No hay producto con «${code}».`,
+        });
+        return;
+      }
+      setScannedItem(found);
+      setScanQty(1);
+      setPreviewId(found.id);
+      toast.success(found.name, {
+        description: `Stock actual: ${found.stock ?? 0} · ${barcodeValue(found)}`,
+      });
+    },
+    [products]
+  );
+
+  useBarcodeScanner({
+    enabled: scanEnabled && !previewOpen,
+    onScan: handleScanLookup,
+  });
+
+  const camera = useCameraBarcode(handleScanLookup);
+
+  async function handleDeductStock() {
+    if (!scannedItem) return;
+    const qty = Math.max(1, Math.floor(scanQty) || 1);
+    const current = Number(scannedItem.stock) || 0;
+    if (current < qty) {
+      toast.error("Stock insuficiente", {
+        description: `Disponible: ${current}. Pediste descontar ${qty}.`,
+      });
+      return;
+    }
+    setDeducting(true);
+    try {
+      const next = current - qty;
+      const result = await adjustStock(supabase, scannedItem.id, next, "salida");
+      const updated: InventoryBarcodeItem = { ...scannedItem, stock: result.stock };
+      setScannedItem(updated);
+      setProducts((prev) => prev.map((p) => (p.id === updated.id ? { ...p, stock: result.stock } : p)));
+      if (realtimeBus) {
+        realtimeBus.emit("products_updated", { id: updated.id, stock: result.stock });
+      }
+      toast.success(`Descontado −${qty}`, {
+        description: `${updated.name}: stock ${result.stock}`,
+      });
+    } catch (error) {
+      toast.error("No se pudo descontar", {
+        description: error instanceof Error ? error.message : "Error al actualizar inventario.",
+      });
+    } finally {
+      setDeducting(false);
+    }
+  }
+
   return (
     <div className="w-full space-y-6 pb-12">
       <div className="flex flex-col gap-4 border-b border-[var(--admin-line)] pb-5 sm:flex-row sm:items-center sm:justify-between">
@@ -341,39 +478,48 @@ export default function CodigosBarrasPage() {
           <div>
             <h1 className="font-heading text-2xl text-[var(--admin-ink)] sm:text-3xl">Códigos de barras</h1>
             <p className="mt-1 max-w-2xl text-sm text-[var(--admin-muted)]">
-              Etiquetas térmicas en blanco y negro para impresora portátil. Una etiqueta = una página.
+              QR purista (se lee mejor en 4×2 cm). Imprime directo por Bluetooth/serie sin drivers, o descarga PNG.
             </p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => handlePrint("selected")}
-            disabled={loading || printing || selectedItems.length === 0}
+            onClick={() => void handleDirectPrint("serial")}
+            disabled={loading || directPrinting || selectedItems.length === 0 || !thermalSupport.serial}
             className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--admin-accent)] px-4 text-sm font-medium text-[#111] disabled:opacity-50"
+            title="Chrome/Edge: empareja BIENEX por Bluetooth y elige el puerto COM"
           >
-            {printing ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4" />}
-            Imprimir ({counts.selected})
+            {directPrinting ? <Loader2 className="size-4 animate-spin" /> : <Cable className="size-4" />}
+            Imprimir directo ({counts.selected})
           </button>
           <button
             type="button"
-            onClick={() => handleDownloadHtml("selected")}
-            disabled={loading || saving || selectedItems.length === 0}
+            onClick={() => void handleDirectPrint("bluetooth")}
+            disabled={loading || directPrinting || selectedItems.length === 0 || !thermalSupport.bluetooth}
             className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--admin-line)] px-4 text-sm text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50"
-            title="Descarga un HTML para abrir e imprimir después"
+            title="Web Bluetooth BLE (si tu BIENEX lo expone)"
           >
-            <Download className="size-4" />
-            Guardar HTML
+            <Bluetooth className="size-4" />
+            BLE
           </button>
           <button
             type="button"
             onClick={() => void handleDownloadPng("selected")}
             disabled={loading || saving || selectedItems.length === 0}
             className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--admin-line)] px-4 text-sm text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50"
-            title="Descarga imágenes PNG para imprimir después"
           >
             {saving ? <Loader2 className="size-4 animate-spin" /> : <FileImage className="size-4" />}
-            Guardar PNG
+            PNG
+          </button>
+          <button
+            type="button"
+            onClick={() => void handlePrint("selected")}
+            disabled={loading || printing || selectedItems.length === 0}
+            className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--admin-line)] px-4 text-sm text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50"
+          >
+            {printing ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4" />}
+            Windows
           </button>
         </div>
       </div>
@@ -409,6 +555,188 @@ export default function CodigosBarrasPage() {
           </button>
         ))}
       </div>
+
+      <section className="rounded-2xl border border-[var(--admin-line)] bg-[var(--admin-panel)] p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="rounded-xl border border-[var(--admin-accent)]/25 bg-[var(--admin-accent-soft)] p-2 text-[var(--admin-accent)]">
+              <ScanBarcode className="size-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--admin-ink)]">Lector de código</h2>
+              <p className="mt-1 text-xs text-[var(--admin-muted)]">
+                Apunta la pistola al sticker: se muestra el producto y puedes descontar del inventario.
+              </p>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-[var(--admin-ink)]">
+            <input
+              type="checkbox"
+              checked={scanEnabled}
+              onChange={(e) => setScanEnabled(e.target.checked)}
+              className="size-4 rounded border-[var(--admin-line)]"
+            />
+            Escucha activa
+          </label>
+        </div>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <div className="space-y-3">
+            <label className="block text-xs font-medium text-[var(--admin-muted)]">
+              Código (pistola o manual)
+              <div className="relative mt-1.5">
+                <ScanBarcode className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--admin-faint)]" />
+                <input
+                  ref={scanInputRef}
+                  data-barcode-scan="true"
+                  value={manualScan}
+                  onChange={(e) => setManualScan(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleScanLookup(manualScan);
+                    }
+                  }}
+                  placeholder="Escanea o escribe el SKU y pulsa Enter…"
+                  className={`${fieldClass} pl-9 font-mono`}
+                  autoComplete="off"
+                />
+              </div>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => handleScanLookup(manualScan)}
+                disabled={!manualScan.trim()}
+                className="inline-flex h-9 items-center gap-2 rounded-full bg-[var(--admin-accent)] px-3 text-xs font-medium text-[#111] disabled:opacity-50"
+              >
+                <Search className="size-3.5" />
+                Buscar producto
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (camera.active) camera.stop();
+                  else void camera.start();
+                }}
+                disabled={!camera.supported}
+                className="inline-flex h-9 items-center gap-2 rounded-full border border-[var(--admin-line)] px-3 text-xs text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50"
+                title={camera.supported ? "Leer QR/código con la cámara" : "Cámara no soportada en este navegador"}
+              >
+                <Camera className="size-3.5" />
+                {camera.active ? "Cerrar cámara" : "Cámara"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setManualScan("");
+                  setScannedItem(null);
+                  setLastScanCode(null);
+                  scanInputRef.current?.focus();
+                }}
+                className="inline-flex h-9 items-center gap-2 rounded-full border border-[var(--admin-line)] px-3 text-xs text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)]"
+              >
+                Limpiar
+              </button>
+            </div>
+            {camera.active && (
+              <div className="overflow-hidden rounded-xl border border-[var(--admin-line)] bg-black">
+                <video ref={camera.videoRef} className="h-44 w-full object-cover" muted playsInline />
+              </div>
+            )}
+            {camera.error && <p className="text-[11px] text-red-400">{camera.error}</p>}
+            {lastScanCode && (
+              <p className="font-mono text-[11px] text-[var(--admin-faint)]">Última lectura: {lastScanCode}</p>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-[var(--admin-line)] bg-[var(--admin-subtle)] p-3">
+            {scannedItem ? (
+              <div className="space-y-3">
+                <div className="flex items-start gap-3">
+                  {(() => {
+                    const house = matchOfficialBrand(scannedItem.brand) || "neutral";
+                    return (
+                      <span
+                        className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-[var(--admin-line)] bg-white p-1.5 text-black"
+                        dangerouslySetInnerHTML={{
+                          __html: brandMarkIconSvg(house === "neutral" ? "neutral" : house, 22),
+                        }}
+                      />
+                    );
+                  })()}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-[var(--admin-ink)]">{scannedItem.name}</p>
+                    <p className="mt-0.5 text-xs text-[var(--admin-muted)]">
+                      {[scannedItem.brand, scannedItem.presentation, scannedItem.viscosity]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    <p className="mt-1 font-mono text-[11px] text-[var(--admin-faint)]">
+                      {barcodeValue(scannedItem)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[var(--admin-line)] bg-[var(--admin-panel)] px-3 py-1.5 text-right">
+                    <p className="text-[10px] uppercase tracking-wide text-[var(--admin-muted)]">Stock</p>
+                    <p className="text-lg font-semibold text-[var(--admin-ink)]">
+                      {scannedItem.stock ?? 0}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="block text-xs font-medium text-[var(--admin-muted)]">
+                    Cantidad a descontar
+                    <input
+                      type="number"
+                      min={1}
+                      max={Math.max(1, Number(scannedItem.stock) || 1)}
+                      value={scanQty}
+                      onChange={(e) =>
+                        setScanQty(Math.max(1, Math.min(9999, Number(e.target.value) || 1)))
+                      }
+                      className={`${fieldClass} mt-1.5 w-24`}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeductStock()}
+                    disabled={deducting || (Number(scannedItem.stock) || 0) < 1}
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-orange-500 px-4 text-sm font-medium text-white disabled:opacity-50"
+                  >
+                    {deducting ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Minus className="size-4" />
+                    )}
+                    Descontar salida
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelected((prev) => ({ ...prev, [scannedItem.id]: true }));
+                      openPreview(scannedItem.id);
+                    }}
+                    className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--admin-line)] px-3 text-sm text-[var(--admin-ink)] hover:bg-[var(--admin-panel)]"
+                  >
+                    <Package className="size-4" />
+                    Ver etiqueta
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex min-h-[112px] flex-col items-center justify-center gap-2 py-4 text-center">
+                <ScanBarcode className="size-8 text-[var(--admin-faint)]" />
+                <p className="text-sm text-[var(--admin-muted)]">
+                  {scanEnabled
+                    ? "Esperando lectura del código…"
+                    : "Activa «Escucha activa» o escribe el código."}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <section className="space-y-4">
@@ -539,14 +867,31 @@ export default function CodigosBarrasPage() {
 
         <aside ref={previewPanelRef} className="space-y-4 xl:sticky xl:top-4 xl:self-start">
           <div className="rounded-2xl border border-[var(--admin-line)] bg-[var(--admin-panel)] p-4">
-            <h2 className="text-sm font-semibold text-[var(--admin-ink)]">Impresora portátil</h2>
-            <p className="mt-1 text-xs text-[var(--admin-muted)]">
-              Solo blanco y negro. Elige el tamaño del rollo (mm) que usa tu impresora.
+            <h2 className="text-sm font-semibold text-[var(--admin-ink)]">BIENEX · sin drivers</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--admin-muted)]">
+              Empareja la impresora por Bluetooth en Windows →{" "}
+              <span className="font-medium text-[var(--admin-ink)]">Imprimir directo</span> (elige el puerto COM).
+              Alternativa: PNG a 100% en la app BIENEX.
             </p>
 
             <div className="mt-4 space-y-3">
               <label className="block text-xs font-medium text-[var(--admin-muted)]">
-                Tamaño de etiqueta
+                Tipo de código
+                <select
+                  value={symbology}
+                  onChange={(e) => setSymbology(e.target.value as BarcodeSymbology)}
+                  className={`${fieldClass} mt-1.5`}
+                >
+                  <option value="qr">QR (recomendado · se lee mejor)</option>
+                  <option value="code128">Code128 (barras 1D)</option>
+                </select>
+                <span className="mt-1 block text-[11px] text-[var(--admin-faint)]">
+                  En sticker 4×2 cm el QR suele leerse donde Code128 falla.
+                </span>
+              </label>
+
+              <label className="block text-xs font-medium text-[var(--admin-muted)]">
+                Tamaño
                 <select
                   value={labelSize}
                   onChange={(e) => setLabelSize(e.target.value as LabelSizeId)}
@@ -561,7 +906,7 @@ export default function CodigosBarrasPage() {
               </label>
 
               <label className="block text-xs font-medium text-[var(--admin-muted)]">
-                Marca en cabecera
+                Marca
                 <select
                   value={theme}
                   onChange={(e) => setTheme(e.target.value as BarcodeLabelTheme)}
@@ -573,9 +918,6 @@ export default function CodigosBarrasPage() {
                     </option>
                   ))}
                 </select>
-                <span className="mt-1 block text-[11px] text-[var(--admin-faint)]">
-                  {THEME_OPTIONS.find((o) => o.value === theme)?.hint}
-                </span>
               </label>
 
               <label className="block text-xs font-medium text-[var(--admin-muted)]">
@@ -590,29 +932,37 @@ export default function CodigosBarrasPage() {
                 />
               </label>
 
-              <div className="space-y-2 rounded-xl border border-[var(--admin-line)] bg-[var(--admin-subtle)] p-3">
-                {[
-                  {
-                    id: "brand",
-                    label: "Mostrar marca (APOLO / OVERTS / VALTROM)",
-                    checked: showBrandMark,
-                    set: setShowBrandMark,
-                  },
-                  { id: "sku", label: "Texto del código bajo las barras", checked: showSkuText, set: setShowSkuText },
-                  { id: "price", label: "Mostrar precio", checked: showPrice, set: setShowPrice },
-                  { id: "stock", label: "Mostrar stock", checked: showStock, set: setShowStock },
-                ].map((opt) => (
-                  <label key={opt.id} className="flex items-center gap-2 text-sm text-[var(--admin-ink)]">
-                    <input
-                      type="checkbox"
-                      checked={opt.checked}
-                      onChange={(e) => opt.set(e.target.checked)}
-                      className="size-4 rounded border-[var(--admin-line)]"
-                    />
-                    {opt.label}
-                  </label>
-                ))}
-              </div>
+              {labelSize !== "40x20" ? (
+                <div className="space-y-2 rounded-xl border border-[var(--admin-line)] bg-[var(--admin-subtle)] p-3">
+                  {[
+                    {
+                      id: "brand",
+                      label: "Mostrar marca",
+                      checked: showBrandMark,
+                      set: setShowBrandMark,
+                    },
+                    { id: "sku", label: "Mostrar SKU", checked: showSkuText, set: setShowSkuText },
+                    { id: "price", label: "Mostrar precio", checked: showPrice, set: setShowPrice },
+                    { id: "stock", label: "Mostrar stock", checked: showStock, set: setShowStock },
+                  ].map((opt) => (
+                    <label key={opt.id} className="flex items-center gap-2 text-sm text-[var(--admin-ink)]">
+                      <input
+                        type="checkbox"
+                        checked={opt.checked}
+                        onChange={(e) => opt.set(e.target.checked)}
+                        className="size-4 rounded border-[var(--admin-line)]"
+                      />
+                      {opt.label}
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-[var(--admin-line)] bg-[var(--admin-subtle)] px-3 py-2 text-[11px] text-[var(--admin-muted)]">
+                  {symbology === "qr"
+                    ? "QR dual: el cliente abre la ficha web; en admin se descuenta stock. + marca apolo / overts / valtrom."
+                    : "Code128 interno (solo admin). Layout + marca apolo / overts / valtrom."}
+                </p>
+              )}
             </div>
           </div>
 
@@ -637,7 +987,7 @@ export default function CodigosBarrasPage() {
               </p>
             )}
             <p className="mt-3 text-[11px] leading-relaxed text-[var(--admin-faint)]">
-              En el diálogo de Windows elige tu impresora de etiquetas y desactiva «Ajustar a la página» si aparece.
+              QR = URL del producto (cliente → tienda; admin → inventario). Preferido: imprimir directo; si falla, PNG 100% o BLE.
             </p>
           </div>
 
@@ -711,7 +1061,7 @@ export default function CodigosBarrasPage() {
                 <div className="min-w-0">
                   <p className="truncate font-medium text-[var(--admin-ink)]">{batch.name}</p>
                   <p className="text-xs text-[var(--admin-muted)]">
-                    {batch.items.length} producto(s) · {batch.options?.labelSize || "50x30"} mm ·{" "}
+                    {batch.items.length} producto(s) · {batch.options?.labelSize || "40x20"} mm ·{" "}
                     {new Date(batch.createdAt).toLocaleString("es-PE")}
                   </p>
                 </div>
@@ -768,7 +1118,7 @@ export default function CodigosBarrasPage() {
                   {previewItem.name}
                 </h3>
                 <p className="mt-0.5 text-xs text-[var(--admin-muted)]">
-                  Así se imprimirá en tu impresora portátil (B/N)
+                  Sticker térmico {labelSize.replace("x", " × ")} mm · B/N · Code128
                 </p>
               </div>
               <button
@@ -785,42 +1135,6 @@ export default function CodigosBarrasPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setSelected((prev) => ({ ...prev, [previewItem.id]: true }));
-                  setPreviewOpen(false);
-                  setPrinting(true);
-                  const result = printInventoryBarcodes([previewItem], printOptions);
-                  setPrinting(false);
-                  if (!result.ok) {
-                    toast.error(result.error || "No se pudo abrir la impresión.");
-                    return;
-                  }
-                  toast.success("Diálogo de impresión listo (1 etiqueta).", {
-                    description: `Elige tu impresora portátil y el tamaño ${labelSize.replace("x", " × ")} mm.`,
-                  });
-                }}
-                className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--admin-accent)] px-4 text-sm font-medium text-[#111]"
-              >
-                <Printer className="size-4" />
-                Imprimir
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const result = downloadBarcodeLabelsHtml([previewItem], printOptions);
-                  if (!result.ok) {
-                    toast.error(result.error || "No se pudo guardar.");
-                    return;
-                  }
-                  toast.success("HTML guardado. Ábrelo después para imprimir.");
-                }}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[var(--admin-line)] px-4 text-sm text-[var(--admin-ink)]"
-              >
-                <Download className="size-4" />
-                HTML
-              </button>
-              <button
-                type="button"
-                onClick={() => {
                   void (async () => {
                     setSaving(true);
                     const result = await downloadBarcodeLabelsPng([previewItem], printOptions);
@@ -829,14 +1143,40 @@ export default function CodigosBarrasPage() {
                       toast.error(result.error || "No se pudo guardar el PNG.");
                       return;
                     }
-                    toast.success("PNG guardado.");
+                    toast.success("PNG BIENEX listo", {
+                      description: "App → 40×20 mm → escala 100%.",
+                    });
                   })();
                 }}
                 disabled={saving}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[var(--admin-line)] px-4 text-sm text-[var(--admin-ink)] disabled:opacity-50"
+                className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--admin-accent)] px-4 text-sm font-medium text-[#111] disabled:opacity-50"
               >
-                <FileImage className="size-4" />
-                PNG
+                {saving ? <Loader2 className="size-4 animate-spin" /> : <FileImage className="size-4" />}
+                PNG BIENEX
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void (async () => {
+                    setSelected((prev) => ({ ...prev, [previewItem.id]: true }));
+                    setPreviewOpen(false);
+                    setPrinting(true);
+                    try {
+                      const result = await printInventoryBarcodes([previewItem], printOptions);
+                      if (!result.ok) {
+                        toast.error(result.error || "No se pudo abrir la impresión.");
+                        return;
+                      }
+                      toast.success("Diálogo de impresión listo.");
+                    } finally {
+                      setPrinting(false);
+                    }
+                  })();
+                }}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[var(--admin-line)] px-4 text-sm text-[var(--admin-ink)]"
+              >
+                <Printer className="size-4" />
+                Imprimir
               </button>
             </div>
           </div>

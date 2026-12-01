@@ -161,6 +161,9 @@ export default function ClientesLogisticaPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [autoSaveEnabled, setAutoSaveEnabled] = useState(true);
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>(null);
   const [sortDir, setSortDir] = useState<SortDir>("asc");
@@ -172,11 +175,17 @@ export default function ClientesLogisticaPage() {
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [schemaHint, setSchemaHint] = useState("supabase_logistics_customers_sheet.sql");
+  const savingRef = useRef(false);
+  const rowsRef = useRef<SheetRow[]>([]);
+  const visibleColumnsRef = useRef<SheetColumn[]>([]);
 
   const visibleColumns = useMemo(
     () => columns.filter((c) => visibleIds.includes(c.id)),
     [columns, visibleIds]
   );
+
+  rowsRef.current = rows;
+  visibleColumnsRef.current = visibleColumns;
 
   useEffect(() => {
     const cfg = loadColumnConfig();
@@ -324,7 +333,7 @@ export default function ClientesLogisticaPage() {
     );
     if (restore) {
       setRows([...draft.payload.rows, ...blankRows(5)]);
-      toast.message("Borrador restaurado. Revisa y guarda.");
+      toast.message("Borrador restaurado. Se guardará automáticamente.");
     } else {
       clearDraft();
     }
@@ -488,63 +497,130 @@ export default function ClientesLogisticaPage() {
     }
   }
 
-  async function saveDirty() {
-    if (!canManage) return;
-    const pending = rows.filter((r) => r.dirty && !isRowEmpty(r, visibleColumns));
-    if (pending.length === 0) {
-      toast.message("No hay cambios por guardar");
-      return;
-    }
-    const invalid = pending.find((r) => !r.name.trim());
-    if (invalid) {
-      toast.error("Cada fila a guardar necesita Nombre de establecimiento");
-      return;
-    }
-    const hardErrors = pending.filter((r) => {
-      const doc = validatePeruDocument(r.document_id);
-      return !doc.ok;
-    });
-    if (hardErrors.length > 0) {
-      const go = window.confirm(
-        `Hay ${hardErrors.length} documento(s) RUC/DNI con formato dudoso. ¿Guardar de todos modos?`
-      );
-      if (!go) return;
-    }
+  const saveDirty = useCallback(
+    async (options?: { silent?: boolean; source?: "manual" | "auto" }) => {
+      const silent = Boolean(options?.silent);
+      if (!canManage || schemaMissing) return 0;
+      if (savingRef.current) return 0;
 
-    setSaving(true);
-    try {
-      await upsertCrmCustomerSheetRows(
-        supabase,
-        pending.map((r) => ({
-          id: r.id,
-          name: r.name,
-          contact_name: r.contact_name,
-          phone: r.phone,
-          address: r.address,
-          document_id: r.document_id,
-          email: r.email,
-          city: r.city,
-          notes: r.notes,
-          sheet_extra: r.sheet_extra || {},
-        }))
+      const currentRows = rowsRef.current;
+      const cols = visibleColumnsRef.current;
+      const pending = currentRows.filter(
+        (r) => r.dirty && !isRowEmpty(r, cols) && Boolean(r.name?.trim())
       );
-      clearDraft();
-      toast.success(`${pending.length} cliente(s) guardado(s)`);
-      await load();
-    } catch (e: unknown) {
-      const err = e as { message?: string };
-      const msg = String(err?.message || "");
-      if (isLogisticsSchemaMissing(err) || /sheet_extra|contact_name|document_id/i.test(msg)) {
-        setSchemaMissing(true);
-        setSchemaHint("supabase_logistics_customers_sheet.sql");
-        toast.error("Falta ejecutar la migración SQL de clientes (sheet_extra)");
-      } else {
-        toast.error(friendlyError(e, "No se pudo guardar"));
+
+      if (pending.length === 0) {
+        if (!silent) {
+          const missingName = currentRows.some((r) => r.dirty && !isRowEmpty(r, cols) && !r.name?.trim());
+          toast.message(
+            missingName
+              ? "Completa el nombre de establecimiento para guardar"
+              : "No hay cambios por guardar"
+          );
+        }
+        return 0;
       }
-    } finally {
-      setSaving(false);
-    }
-  }
+
+      if (!silent) {
+        const hardErrors = pending.filter((r) => !validatePeruDocument(r.document_id).ok);
+        if (hardErrors.length > 0) {
+          const go = window.confirm(
+            `Hay ${hardErrors.length} documento(s) RUC/DNI con formato dudoso. ¿Guardar de todos modos?`
+          );
+          if (!go) return 0;
+        }
+      }
+
+      savingRef.current = true;
+      setSaving(true);
+      const pendingSnap = new Map(pending.map((r) => [r.localId, rowSnapshot(r, cols)]));
+      try {
+        const saved = await upsertCrmCustomerSheetRows(
+          supabase,
+          pending.map((r) => ({
+            localId: r.localId,
+            id: r.id,
+            name: r.name,
+            contact_name: r.contact_name,
+            phone: r.phone,
+            address: r.address,
+            document_id: r.document_id,
+            email: r.email,
+            city: r.city,
+            notes: r.notes,
+            sheet_extra: r.sheet_extra || {},
+          }))
+        );
+
+        const byLocalId = new Map(
+          saved
+            .filter((s) => s.localId)
+            .map((s) => [String(s.localId), s.customer] as const)
+        );
+
+        setRows((prev) => {
+          const next = prev.map((row) => {
+            const customer = byLocalId.get(row.localId);
+            if (!customer) return row;
+            const snapAtSave = pendingSnap.get(row.localId);
+            const currentSnap = rowSnapshot(row, cols);
+            // Si el usuario siguió editando durante el guardado, conserva cambios y deja dirty
+            if (snapAtSave && currentSnap !== snapAtSave) {
+              return { ...row, id: customer.id, dirty: true };
+            }
+            return {
+              ...toSheetRow(customer),
+              localId: row.localId, // no cambiar key de React / foco
+              dirty: false,
+            };
+          });
+          const base: Record<string, string> = {};
+          next.forEach((row) => {
+            if (row.id && !row.dirty) base[row.localId] = rowSnapshot(row, cols);
+          });
+          setBaseline((prevBase) => ({ ...prevBase, ...base }));
+          return next;
+        });
+
+        clearDraft();
+        setLastSavedAt(Date.now());
+        setAutoSaveError(null);
+        if (silent) {
+          toast.success(`Guardado automático · ${saved.length}`, { duration: 1600 });
+        } else {
+          toast.success(`${saved.length} cliente(s) guardado(s)`);
+        }
+        return saved.length;
+      } catch (e: unknown) {
+        const err = e as { message?: string };
+        const msg = String(err?.message || "");
+        if (isLogisticsSchemaMissing(err) || /sheet_extra|contact_name|document_id/i.test(msg)) {
+          setSchemaMissing(true);
+          setSchemaHint("supabase_logistics_customers_sheet.sql");
+          toast.error("Falta ejecutar la migración SQL de clientes (sheet_extra)");
+        } else {
+          const friendly = friendlyError(e, "No se pudo guardar");
+          setAutoSaveError(friendly);
+          toast.error(friendly);
+        }
+        return 0;
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
+      }
+    },
+    [canManage, schemaMissing, supabase]
+  );
+
+  // Autoguardado en BD al editar / pegar / importar
+  useEffect(() => {
+    if (!autoSaveEnabled || !canManage || schemaMissing || loading) return;
+    if (dirtyCount === 0) return;
+    const t = window.setTimeout(() => {
+      void saveDirty({ silent: true, source: "auto" });
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [autoSaveEnabled, canManage, schemaMissing, loading, dirtyCount, rows, saveDirty]);
 
   async function removeRow(row: SheetRow) {
     if (!canManage) return;
@@ -762,8 +838,8 @@ export default function ClientesLogisticaPage() {
             <h1 className="text-2xl font-semibold text-[var(--admin-ink)]">Clientes</h1>
           </div>
           <p className="max-w-2xl text-sm text-[var(--admin-muted)]">
-            Hoja robusta para contabilidad: filas, columnas personalizadas, validación RUC/DNI,
-            duplicados e import/export.
+            Edita, pega o importa y se guarda solo en la base de datos. Incluye columnas
+            personalizadas, validación RUC/DNI e import/export.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -788,12 +864,12 @@ export default function ClientesLogisticaPage() {
               <button
                 id="clientes-save-btn"
                 type="button"
-                onClick={() => void saveDirty()}
+                onClick={() => void saveDirty({ silent: false, source: "manual" })}
                 disabled={saving || dirtyCount === 0}
                 className="inline-flex items-center gap-2 rounded-lg bg-[var(--admin-accent)] px-3 py-2 text-sm font-semibold text-black disabled:opacity-60"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                Guardar{dirtyCount > 0 ? ` (${dirtyCount})` : ""}
+                {saving ? "Guardando…" : dirtyCount > 0 ? `Guardar ahora (${dirtyCount})` : "Al día"}
               </button>
             </>
           )}
@@ -886,12 +962,34 @@ export default function ClientesLogisticaPage() {
         </button>
 
         <label className="inline-flex items-center gap-2 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-xs text-[var(--admin-muted)]">
+          <input
+            type="checkbox"
+            checked={autoSaveEnabled}
+            onChange={(e) => setAutoSaveEnabled(e.target.checked)}
+          />
+          Autoguardado
+        </label>
+
+        <label className="inline-flex items-center gap-2 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-xs text-[var(--admin-muted)]">
           Importar
           <select value={importMode} onChange={(e) => setImportMode(e.target.value as ImportMode)} className="bg-transparent text-sm text-[var(--admin-ink)] outline-none">
             <option value="append">Agregar</option>
             <option value="replace">Reemplazar nuevas</option>
           </select>
         </label>
+
+        <div className="rounded-lg border border-[var(--admin-line)] px-3 py-2 text-xs text-[var(--admin-muted)]">
+          {saving
+            ? "Guardando en la base de datos…"
+            : dirtyCount > 0
+              ? autoSaveEnabled
+                ? `Pendiente: ${dirtyCount} · autoguarda en ~1.5s`
+                : `Pendiente: ${dirtyCount}`
+              : lastSavedAt
+                ? `Guardado ${new Date(lastSavedAt).toLocaleTimeString()}`
+                : "Sin cambios pendientes"}
+          {autoSaveError ? ` · Error: ${autoSaveError}` : ""}
+        </div>
 
         {selected.size > 0 && (
           <button type="button" onClick={() => void onExport("xlsx", true)} className="rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
@@ -1063,8 +1161,8 @@ export default function ClientesLogisticaPage() {
       )}
 
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--admin-muted)]">
-        <span>Rojo = RUC/DNI inválido · Naranja = posible duplicado · * = sin guardar</span>
-        <span>Ctrl+S guarda · Ctrl+V pega · columnas extra en “Columnas”</span>
+        <span>Rojo = RUC/DNI inválido · Naranja = posible duplicado · * = pendiente de autoguardado</span>
+        <span>Autoguardado activo · Ctrl+S fuerza guardado · Ctrl+V pega</span>
         {analysis.topCities.length > 0 && (
           <span>
             Ciudades: {analysis.topCities.map((c) => `${c.city} (${c.count})`).join(", ")}

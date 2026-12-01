@@ -1,6 +1,6 @@
 /**
- * Minimal CODE128B barcode → SVG path (no external deps).
- * Suitable for admin label printing.
+ * CODE128B → SVG para impresora térmica.
+ * Proporciones exactas (sin redondeo por barra) para que la pistola pueda leer.
  */
 
 const CODE128B: Record<string, number> = (() => {
@@ -30,61 +30,102 @@ const START_B = 104;
 const STOP = 106;
 
 export function encodeCode128B(text: string): number[] {
-  const value = text.replace(/[^\x20-\x7E]/g, "?").slice(0, 48);
+  // Solo ASCII imprimible; sin caracteres raros que rompen el lector.
+  const value = text.replace(/[^\x20-\x7E]/g, "").slice(0, 32);
   if (!value) return [];
 
   const codes: number[] = [START_B];
   let checksum = START_B;
 
   for (let i = 0; i < value.length; i++) {
-    const code = CODE128B[value[i]] ?? CODE128B["?"];
+    const code = CODE128B[value[i]];
+    if (code == null) continue;
     codes.push(code);
-    checksum += code * (i + 1);
+    checksum += code * (codes.length - 1);
   }
+
+  if (codes.length === 1) return [];
 
   codes.push(checksum % 103);
   codes.push(STOP);
   return codes;
 }
 
+/** Cuenta módulos del símbolo (sin quiet zone). */
+export function code128ModuleCount(text: string): number {
+  const codes = encodeCode128B(text);
+  let modules = 0;
+  for (const code of codes) {
+    const pattern = PATTERNS[code];
+    if (!pattern) continue;
+    for (const ch of pattern) modules += Number(ch);
+  }
+  return modules;
+}
+
 export function code128Svg(
   text: string,
-  options?: { height?: number; moduleWidth?: number; showText?: boolean }
+  options?: {
+    height?: number;
+    moduleWidth?: number;
+    showText?: boolean;
+    /** Quiet zone en módulos (≥10 recomendado Code128). */
+    quietZone?: number;
+    /** Ancho máximo disponible; el módulo se ajusta para CABER sin comprimir después. */
+    targetWidth?: number;
+  }
 ): string {
-  const height = options?.height ?? 48;
-  const moduleWidth = options?.moduleWidth ?? 1.5;
-  const showText = options?.showText !== false;
+  const height = Math.max(24, Math.round(options?.height ?? 56));
+  const showText = options?.showText === true;
+  const quietModules = Math.max(10, Math.round(options?.quietZone ?? 10));
   const codes = encodeCode128B(text);
   if (!codes.length) {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="${height}"><text x="4" y="20" font-size="10">SIN CODIGO</text></svg>`;
   }
 
-  let x = 10;
+  const dataModules = code128ModuleCount(text);
+  const totalModules = dataModules + quietModules * 2;
+
+  let moduleWidth = options?.moduleWidth ?? 2;
+  if (options?.targetWidth && totalModules > 0) {
+    const fitted = Math.floor(options.targetWidth / totalModules);
+    // Preferir módulo ≥2 (térmica). Si el código es corto, un 10–15% de
+    // escala vía viewBox/meet sigue siendo legible; lo ilegible era comprimir 3–4×.
+    moduleWidth = Math.max(fitted >= 2 ? fitted : totalModules * 2 <= options.targetWidth * 1.15 ? 2 : 1, 1);
+  } else {
+    moduleWidth = Math.max(2, Math.round(moduleWidth));
+  }
+
+  const quiet = quietModules * moduleWidth;
+  let x = quiet;
   const bars: string[] = [];
+
   for (const code of codes) {
     const pattern = PATTERNS[code];
     if (!pattern) continue;
     let bar = true;
     for (const ch of pattern) {
       const w = Number(ch) * moduleWidth;
-      if (bar) {
-        bars.push(`<rect x="${x.toFixed(2)}" y="0" width="${w.toFixed(2)}" height="${height}" fill="#000"/>`);
+      if (bar && w > 0) {
+        // Anchos exactos múltiplos del módulo (sin Math.round por barra).
+        bars.push(`<rect x="${x}" y="0" width="${w}" height="${height}" fill="#000"/>`);
       }
       x += w;
       bar = !bar;
     }
   }
 
-  const quiet = 10;
-  const width = Math.ceil(x + quiet);
-  const textY = height + 14;
-  const totalH = showText ? height + 20 : height;
+  const width = x + quiet;
+  const textY = height + 12;
+  const totalH = showText ? height + 18 : height;
 
+  // width="100%" + viewBox: el sticker escala sin romper proporciones Code128.
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${totalH}" viewBox="0 0 ${width} ${totalH}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 ${width} ${totalH}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(text)}">`,
+    `<rect x="0" y="0" width="${width}" height="${height}" fill="#fff"/>`,
     ...bars,
     showText
-      ? `<text x="${(width / 2).toFixed(1)}" y="${textY}" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#000">${escapeXml(text)}</text>`
+      ? `<text x="${width / 2}" y="${textY}" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#000">${escapeXml(text)}</text>`
       : "",
     `</svg>`,
   ].join("");
@@ -96,4 +137,57 @@ function escapeXml(value: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+/**
+ * Dibuja Code128 directo en canvas (sin SVG).
+ * Ideal para PNG de BIENEX/Niimbot: barras pixel-perfect a 203 dpi.
+ * Devuelve el ancho real usado.
+ */
+export function drawCode128ToCanvas(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  opts: {
+    x: number;
+    y: number;
+    maxWidth: number;
+    height: number;
+    quietZone?: number;
+  }
+): { width: number; moduleWidth: number } {
+  const quietModules = Math.max(10, Math.round(opts.quietZone ?? 10));
+  const codes = encodeCode128B(text);
+  if (!codes.length) return { width: 0, moduleWidth: 0 };
+
+  let dataModules = 0;
+  for (const code of codes) {
+    const pattern = PATTERNS[code];
+    if (!pattern) continue;
+    for (const ch of pattern) dataModules += Number(ch);
+  }
+  const totalModules = dataModules + quietModules * 2;
+  const moduleWidth = Math.max(1, Math.floor(opts.maxWidth / totalModules));
+  const symbolWidth = totalModules * moduleWidth;
+  const originX = Math.round(opts.x + (opts.maxWidth - symbolWidth) / 2);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(opts.x, opts.y, opts.maxWidth, opts.height);
+  ctx.fillStyle = "#000000";
+
+  let x = originX + quietModules * moduleWidth;
+  for (const code of codes) {
+    const pattern = PATTERNS[code];
+    if (!pattern) continue;
+    let bar = true;
+    for (const ch of pattern) {
+      const w = Number(ch) * moduleWidth;
+      if (bar) {
+        ctx.fillRect(x, opts.y, w, opts.height);
+      }
+      x += w;
+      bar = !bar;
+    }
+  }
+
+  return { width: symbolWidth, moduleWidth };
 }

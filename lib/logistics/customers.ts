@@ -206,10 +206,15 @@ export async function upsertCrmCustomer(
   return data as CrmCustomer;
 }
 
+export type SheetUpsertResult = {
+  localId?: string;
+  customer: CrmCustomer;
+};
+
 export async function upsertCrmCustomerSheetRows(
   supabase: SupabaseClient,
-  rows: Array<CustomerSheetFields & { id?: string }>
-) {
+  rows: Array<CustomerSheetFields & { id?: string; localId?: string }>
+): Promise<SheetUpsertResult[]> {
   const now = new Date().toISOString();
   const cleaned = rows
     .map((row) => {
@@ -220,6 +225,7 @@ export async function upsertCrmCustomerSheetRows(
         if (v) cleanedExtra[key] = v;
       });
       return {
+        localId: row.localId,
         id: row.id,
         name: (row.name || "").trim(),
         contact_name: (row.contact_name || "").trim() || null,
@@ -240,35 +246,44 @@ export async function upsertCrmCustomerSheetRows(
     throw new Error("No hay filas válidas para guardar (falta nombre de establecimiento)");
   }
 
-  const toUpdate = cleaned.filter((r) => r.id);
-  const toInsert = cleaned
-    .filter((r) => !r.id)
-    .map(({ id: _unusedId, ...rest }) => rest);
-
-  const saved: CrmCustomer[] = [];
   const selectCols =
     "id,name,contact_name,phone,email,city,notes,document_id,address,sheet_extra,is_active,default_seller_id,created_at,updated_at";
 
-  // Actualiza de a lotes pequeños para no saturar el request
-  const chunkSize = 80;
+  const results: SheetUpsertResult[] = [];
+  const chunkSize = 40;
+
+  // Actualizaciones: se preserva localId ↔ id
+  const toUpdate = cleaned.filter((r) => r.id);
   for (let i = 0; i < toUpdate.length; i += chunkSize) {
     const chunk = toUpdate.slice(i, i + chunkSize);
+    const payload = chunk.map(({ localId: _localId, ...rest }) => rest);
     const { data, error } = await supabase
       .from("customers")
-      .upsert(chunk, { onConflict: "id" })
+      .upsert(payload, { onConflict: "id" })
       .select(selectCols);
     if (error) throw error;
-    saved.push(...((data || []) as CrmCustomer[]));
+    const byId = new Map(((data || []) as CrmCustomer[]).map((c) => [c.id, c]));
+    chunk.forEach((row) => {
+      const customer = row.id ? byId.get(row.id) : undefined;
+      if (customer) results.push({ localId: row.localId, customer });
+    });
   }
 
+  // Altas: se insertan en el mismo orden para mapear localId
+  const toInsert = cleaned.filter((r) => !r.id);
   for (let i = 0; i < toInsert.length; i += chunkSize) {
     const chunk = toInsert.slice(i, i + chunkSize);
-    const { data, error } = await supabase.from("customers").insert(chunk).select(selectCols);
+    const payload = chunk.map(({ localId: _localId, id: _id, ...rest }) => rest);
+    const { data, error } = await supabase.from("customers").insert(payload).select(selectCols);
     if (error) throw error;
-    saved.push(...((data || []) as CrmCustomer[]));
+    const inserted = (data || []) as CrmCustomer[];
+    chunk.forEach((row, idx) => {
+      const customer = inserted[idx];
+      if (customer) results.push({ localId: row.localId, customer });
+    });
   }
 
-  return saved;
+  return results;
 }
 
 export async function softDeleteCrmCustomer(supabase: SupabaseClient, id: string) {

@@ -1,5 +1,48 @@
-import { code128Svg } from "@/lib/admin/barcode-code128";
-import { matchOfficialBrand, type OfficialBrandKey } from "@/lib/catalog/display";
+import { code128Svg, drawCode128ToCanvas } from "@/lib/admin/barcode-code128";
+import {
+  brandMarkIconSvg,
+  getBrandMarkDef,
+  type BrandMarkKey,
+} from "@/lib/admin/barcode-brand-marks";
+import { drawQrToCanvas, qrSvg } from "@/lib/admin/label-qr";
+import {
+  matchOfficialBrand,
+  OFFICIAL_BRAND_LOGOS,
+  type OfficialBrandKey,
+} from "@/lib/catalog/display";
+/** DPI típico de BIENEX / Niimbot / Phomemo. */
+export const THERMAL_LABEL_DPI = 203;
+
+/** QR es mucho más fiable que Code128 en sticker 40×20 mm. */
+export type BarcodeSymbology = "qr" | "code128";
+
+/** Dominio fijo de las fichas en el QR (cliente abre esta web). */
+export const BARCODE_PUBLIC_SITE_URL = "https://apolo-import.vercel.app";
+
+/** Base pública para QR de cliente. */
+export function getBarcodeSiteUrl(): string {
+  return BARCODE_PUBLIC_SITE_URL.replace(/\/$/, "");
+}
+
+/**
+ * URL pública del producto (lo que escanea el cliente con el celular).
+ * Preferimos `id` estable para que el admin siempre lo encuentre.
+ */
+export function productPublicUrl(item: InventoryBarcodeItem): string {
+  const pathId = String(item.id || item.slug || "")
+    .trim()
+    .replace(/^\/+/, "");
+  return `${getBarcodeSiteUrl()}/productos/${encodeURIComponent(pathId)}`;
+}
+
+/** Contenido del símbolo: QR → URL web; Code128 → código interno corto. */
+export function barcodePayload(
+  item: InventoryBarcodeItem,
+  symbology: BarcodeSymbology = "qr"
+): string {
+  if (symbology === "qr") return productPublicUrl(item);
+  return barcodeValue(item);
+}
 
 export type InventoryBarcodeItem = {
   id: string;
@@ -16,7 +59,8 @@ export type InventoryBarcodeItem = {
 /** Plantillas de marca en blanco/negro (impresora térmica portátil). */
 export type BarcodeLabelTheme = "auto" | "neutral" | OfficialBrandKey;
 
-export type LabelSizeId = "40x30" | "50x30" | "60x40" | "70x50";
+/** 40×20 mm = sticker 4×2 cm (impresora térmica). */
+export type LabelSizeId = "40x20" | "40x30" | "50x30" | "60x40" | "70x50";
 
 export type LabelSize = {
   id: LabelSizeId;
@@ -26,16 +70,27 @@ export type LabelSize = {
 };
 
 export const LABEL_SIZES: LabelSize[] = [
+  { id: "40x20", label: "40 × 20 mm · BIENEX 4×2 cm", widthMm: 40, heightMm: 20 },
   { id: "40x30", label: "40 × 30 mm", widthMm: 40, heightMm: 30 },
   { id: "50x30", label: "50 × 30 mm", widthMm: 50, heightMm: 30 },
   { id: "60x40", label: "60 × 40 mm", widthMm: 60, heightMm: 40 },
   { id: "70x50", label: "70 × 50 mm", widthMm: 70, heightMm: 50 },
 ];
 
+export function labelPixelSize(size: LabelSize, dpi = THERMAL_LABEL_DPI) {
+  return {
+    width: Math.max(1, Math.round((size.widthMm / 25.4) * dpi)),
+    height: Math.max(1, Math.round((size.heightMm / 25.4) * dpi)),
+    dpi,
+  };
+}
+
 export type BarcodePrintOptions = {
   theme?: BarcodeLabelTheme;
   /** Tamaño del rollo de la impresora portátil. */
   labelSize?: LabelSizeId;
+  /** Por defecto QR (recomendado para BIENEX 40×20). */
+  symbology?: BarcodeSymbology;
   showPrice?: boolean;
   showStock?: boolean;
   showSkuText?: boolean;
@@ -44,27 +99,91 @@ export type BarcodePrintOptions = {
 };
 
 type BrandMark = {
-  key: string;
+  key: BrandMarkKey;
   label: string;
   /** Prefijo corto B/N para distinguir marca sin color. */
   mark: string;
 };
 
-const HOUSE_MARKS: Record<OfficialBrandKey, BrandMark> = {
-  apolo: { key: "apolo", label: "Apolo", mark: "APOLO" },
-  overts: { key: "overts", label: "Overts", mark: "OVERTS" },
-  valtrom: { key: "valtrom", label: "Valtrom", mark: "VALTROM" },
-};
+function houseMark(key: OfficialBrandKey): BrandMark {
+  const def = getBrandMarkDef(key);
+  return { key: def.key, label: def.label, mark: def.wordmark };
+}
 
-const NEUTRAL_MARK: BrandMark = {
-  key: "neutral",
-  label: "Apolo Import",
-  mark: "APOLO IMPORT",
-};
+const NEUTRAL_MARK: BrandMark = (() => {
+  const def = getBrandMarkDef("neutral");
+  return { key: def.key, label: def.label, mark: def.wordmark };
+})();
 
+/** Normaliza un código leído (pistola) para comparar con slug/id. */
+export function normalizeScanCode(raw: string): string {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  // QR dual: conservar URL de ficha intacta (cliente abre web; admin la resuelve).
+  if (/^https?:\/\//i.test(trimmed) || /\/productos\//i.test(trimmed)) {
+    return trimmed.replace(/\s+/g, "");
+  }
+  return trimmed.toUpperCase().replace(/\s+/g, "-");
+}
+
+function brandPrefix(item: InventoryBarcodeItem): string {
+  const brand = matchOfficialBrand(item.brand);
+  if (brand === "apolo") return "APO";
+  if (brand === "overts") return "OVT";
+  if (brand === "valtrom") return "VLT";
+  return "PRD";
+}
+
+function productIdToken(item: InventoryBarcodeItem): string {
+  return String(item.id || "")
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .toUpperCase();
+}
+
+/**
+ * Código único por producto (QR-friendly).
+ * Formato: APO-{idCompleto} — evita choques entre productos de la misma marca.
+ */
 export function barcodeValue(item: InventoryBarcodeItem): string {
-  const raw = (item.slug || item.id || "").trim();
-  return raw.toUpperCase().replace(/\s+/g, "-").slice(0, 40) || item.id;
+  const prefix = brandPrefix(item);
+  const idClean = productIdToken(item);
+  if (idClean.length >= 8) return `${prefix}-${idClean}`;
+
+  const slugClean = String(item.slug || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "")
+    .slice(0, 16);
+  if (slugClean) return `${prefix}-${slugClean}-${String(item.id || "").slice(0, 8).toUpperCase()}`;
+  return `${prefix}-UNKNOWN`;
+}
+
+/** Formato corto anterior (solo para etiquetas viejas ya impresas). */
+export function legacyBarcodeValue(item: InventoryBarcodeItem): string {
+  const brand = matchOfficialBrand(item.brand);
+  const prefix =
+    brand === "apolo" ? "A" : brand === "overts" ? "O" : brand === "valtrom" ? "V" : "P";
+  const idClean = productIdToken(item);
+  if (idClean.length >= 6) return `${prefix}${idClean.slice(-8)}`;
+  return `${prefix}000000`;
+}
+
+function compactCode(value: string): string {
+  return String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+/** Claves exactas de lookup (sin coincidencias parciales ambiguas). */
+export function barcodeLookupKeys(item: InventoryBarcodeItem): string[] {
+  const keys = new Set<string>();
+  keys.add(barcodeValue(item));
+  keys.add(legacyBarcodeValue(item));
+  const id = productIdToken(item);
+  if (id) keys.add(id);
+  keys.add(String(item.id || "").trim().toUpperCase());
+  return [...keys].filter(Boolean);
 }
 
 function escapeHtml(value: string): string {
@@ -94,10 +213,10 @@ export function resolveBrandMark(
 ): BrandMark {
   if (theme === "neutral") return NEUTRAL_MARK;
   if (theme === "apolo" || theme === "overts" || theme === "valtrom") {
-    return HOUSE_MARKS[theme];
+    return houseMark(theme);
   }
   const key = matchOfficialBrand(item.brand);
-  if (key) return HOUSE_MARKS[key];
+  if (key) return houseMark(key);
   const brand = (item.brand || "Apolo Import").trim() || "Apolo Import";
   return {
     key: "neutral",
@@ -106,8 +225,118 @@ export function resolveBrandMark(
   };
 }
 
-export function getLabelSize(id: LabelSizeId = "50x30"): LabelSize {
-  return LABEL_SIZES.find((s) => s.id === id) || LABEL_SIZES[1];
+export function getLabelSize(id: LabelSizeId = "40x20"): LabelSize {
+  return LABEL_SIZES.find((s) => s.id === id) || LABEL_SIZES[0];
+}
+
+/** Extrae slug/id si el escaneo es una URL de ficha `/productos/...`. */
+export function parseProductRefFromScan(scanned: string): string | null {
+  const raw = String(scanned || "").trim();
+  if (!raw) return null;
+
+  // Más robusto que URL(): sirve aunque el lector recorte el inicio del host.
+  const pathMatch = raw.match(/\/productos\/([^/?#\s]+)/i);
+  if (pathMatch?.[1]) {
+    try {
+      return decodeURIComponent(pathMatch[1]).trim();
+    } catch {
+      return pathMatch[1].trim();
+    }
+  }
+
+  try {
+    if (/^https?:\/\//i.test(raw)) {
+      const asUrl = new URL(raw);
+      const match = asUrl.pathname.match(/\/productos\/([^/?#]+)/i);
+      if (match?.[1]) return decodeURIComponent(match[1]).trim();
+    }
+  } catch {
+    // no era URL
+  }
+  return null;
+}
+
+function matchItemByRef(
+  items: InventoryBarcodeItem[],
+  ref: string
+): InventoryBarcodeItem | null {
+  const key = String(ref || "").trim().toLowerCase();
+  if (!key) return null;
+  const compact = compactCode(key);
+
+  const exact = items.find((item) => {
+    const id = String(item.id || "").toLowerCase();
+    const slug = String(item.slug || "").toLowerCase();
+    return id === key || slug === key;
+  });
+  if (exact) return exact;
+
+  if (compact.length >= 6) {
+    const byCompact = items.find((item) => {
+      const idTok = productIdToken(item);
+      const slugTok = compactCode(item.slug);
+      return (
+        (Boolean(idTok) && (idTok === compact || idTok.endsWith(compact) || compact.endsWith(idTok))) ||
+        (Boolean(slugTok) && slugTok === compact)
+      );
+    });
+    if (byCompact) return byCompact;
+  }
+
+  return null;
+}
+
+/**
+ * Busca producto por QR/código.
+ * - Cliente: el QR es la URL `/productos/{id}`
+ * - Admin: esa misma URL (o códigos internos viejos) identifica el producto
+ */
+export function findProductByBarcode(
+  items: InventoryBarcodeItem[],
+  scanned: string
+): InventoryBarcodeItem | null {
+  const pathRef = parseProductRefFromScan(scanned);
+  if (pathRef) {
+    const byPath = matchItemByRef(items, pathRef);
+    if (byPath) return byPath;
+  }
+
+  const raw = String(scanned || "").trim();
+  const byRaw = matchItemByRef(items, raw);
+  if (byRaw) return byRaw;
+
+  const code = compactCode(scanned);
+  if (!code || code.length < 6) return null;
+
+  // Código interno APO-{id}
+  const byPrimary = items.find((item) => compactCode(barcodeValue(item)) === code);
+  if (byPrimary) return byPrimary;
+
+  // Id completo (UUID sin guiones) o cola del id dentro de un buffer cortado
+  const byId = items.find((item) => {
+    const id = productIdToken(item);
+    if (!id) return false;
+    return id === code || code === compactCode(item.id) || code.endsWith(id) || id.endsWith(code);
+  });
+  if (byId) return byId;
+
+  // Etiquetas viejas (A + 8 chars) — solo exacto
+  const byLegacy = items.find((item) => compactCode(legacyBarcodeValue(item)) === code);
+  if (byLegacy) return byLegacy;
+
+  return null;
+}
+
+export function brandLogoUrl(brandKey: BrandMarkKey): string {
+  const path =
+    brandKey === "apolo" || brandKey === "overts" || brandKey === "valtrom"
+      ? OFFICIAL_BRAND_LOGOS[brandKey]
+      : OFFICIAL_BRAND_LOGOS.apolo;
+  // En iframe de impresión (about:blank) las rutas relativas fallan.
+  if (typeof window !== "undefined" && path.startsWith("/")) {
+    return `${window.location.origin}${path}`;
+  }
+  return path;
 }
 
 export function sortInventory(items: InventoryBarcodeItem[]): InventoryBarcodeItem[] {
@@ -133,62 +362,127 @@ function expandCopies(items: InventoryBarcodeItem[], copies: number): InventoryB
 }
 
 export type LabelViewModel = {
+  brandKey: BrandMarkKey;
   brandMark: string;
   brandLabel: string;
+  brandDisplayName: string;
+  brandIconSvg: string;
+  brandLogoUrl: string;
   name: string;
+  nameShort: string;
   meta: string;
+  /** Código interno corto (admin / legacy). */
   code: string;
+  /** Contenido del QR/barras: URL pública (cliente) o código interno. */
+  payload: string;
+  symbology: BarcodeSymbology;
   barcodeSvg: string;
+  qrSvg: string;
   footerRight: string;
   showBrandMark: boolean;
   showSkuText: boolean;
+  compact: boolean;
 };
 
+function shortenName(name: string, maxChars: number): string {
+  const clean = name.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxChars) return clean;
+  return `${clean.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
+}
+
 /** Datos listos para vista previa React o HTML de impresión. */
-export function buildLabelViewModel(
+export async function buildLabelViewModel(
   item: InventoryBarcodeItem,
   options: BarcodePrintOptions = {}
-): LabelViewModel {
+): Promise<LabelViewModel> {
   const brand = resolveBrandMark(item, options.theme ?? "auto");
+  const brandDef = getBrandMarkDef(brand.key);
   const code = barcodeValue(item);
-  const size = getLabelSize(options.labelSize ?? "50x30");
-  const compact = size.heightMm <= 30;
-  const barcodeSvg = code128Svg(code, {
-    height: compact ? 28 : 36,
-    moduleWidth: compact ? 1.1 : 1.25,
+  const size = getLabelSize(options.labelSize ?? "40x20");
+  const compact = size.heightMm <= 22;
+  const mid = size.heightMm <= 30;
+  const symbology: BarcodeSymbology = options.symbology ?? "qr";
+  const payload = barcodePayload(item, symbology);
+  const targetWidthPx = Math.round((size.widthMm / 25.4) * 203 * 0.88);
+  const barcodeSvg = code128Svg(symbology === "code128" ? payload : code, {
+    height: compact ? 88 : mid ? 64 : 72,
+    quietZone: 10,
+    targetWidth: targetWidthPx,
     showText: false,
   });
+  const qrMark = compact ? await qrSvg(payload, 140) : await qrSvg(payload, 120);
   const meta = [item.presentation, item.viscosity].filter(Boolean).join(" · ");
   const price = options.showPrice === false ? "" : formatPrice(item.price);
   const stock =
     options.showStock === false || item.stock == null || Number.isNaN(Number(item.stock))
       ? ""
       : `St:${Number(item.stock)}`;
+  // Sello B/N grande: el PNG a color se ve borroso en 40×20 mm.
+  const iconPx = compact ? 72 : mid ? 40 : 48;
 
   return {
+    brandKey: brand.key,
     brandMark: brand.mark,
     brandLabel: brand.label,
+    brandDisplayName: brandDef.displayName,
+    brandIconSvg: brandMarkIconSvg(brand.key, iconPx),
+    brandLogoUrl: brandLogoUrl(brand.key),
     name: item.name,
-    meta,
+    nameShort: shortenName(item.name, compact ? 22 : mid ? 36 : 48),
+    meta: compact ? "" : meta,
     code,
+    payload,
+    symbology,
     barcodeSvg,
-    footerRight: [price, stock].filter(Boolean).join(" · "),
+    qrSvg: qrMark,
+    footerRight: compact ? "" : [price, stock].filter(Boolean).join(" · "),
     showBrandMark: options.showBrandMark !== false,
     showSkuText: options.showSkuText !== false,
+    compact,
   };
 }
 
 function buildLabelHtml(view: LabelViewModel): string {
+  if (view.compact) {
+    // Purista horizontal: símbolo (QR recomendado) + marca.
+    const mark =
+      view.symbology === "qr"
+        ? `<div class="qr">${view.qrSvg}</div>`
+        : `<div class="bars">${view.barcodeSvg}</div>`;
+    return `
+    <article class="label label--pure">
+      <div class="symbol">${mark}</div>
+      ${
+        view.showBrandMark
+          ? `<div class="brand-col">
+              <div class="brand-plate">
+                <img class="brand-logo" src="${escapeHtml(view.brandLogoUrl)}" alt="${escapeHtml(view.brandLabel)}" />
+              </div>
+            </div>`
+          : ""
+      }
+    </article>
+  `;
+  }
+
+  const symbol =
+    view.symbology === "qr"
+      ? `<div class="barcode qr">${view.qrSvg}</div>`
+      : `<div class="barcode">${view.barcodeSvg}</div>`;
+
   return `
     <article class="label">
       ${
         view.showBrandMark
-          ? `<div class="brand"><span class="mark">${escapeHtml(view.brandMark)}</span></div>`
+          ? `<div class="brand">
+              <span class="brand-icon">${view.brandIconSvg}</span>
+              <span class="mark">${escapeHtml(view.brandMark)}</span>
+            </div>`
           : ""
       }
-      <div class="name">${escapeHtml(view.name)}</div>
+      <div class="name">${escapeHtml(view.nameShort)}</div>
       ${view.meta ? `<div class="meta">${escapeHtml(view.meta)}</div>` : ""}
-      <div class="barcode">${view.barcodeSvg}</div>
+      ${symbol}
       <div class="footer">
         ${view.showSkuText ? `<span class="sku">${escapeHtml(view.code)}</span>` : "<span></span>"}
         <span class="extra">${escapeHtml(view.footerRight)}</span>
@@ -197,22 +491,24 @@ function buildLabelHtml(view: LabelViewModel): string {
   `;
 }
 
-export function buildInventoryBarcodeDocument(
+export async function buildInventoryBarcodeDocument(
   items: InventoryBarcodeItem[],
   options: BarcodePrintOptions = {},
   docOptions: { autoPrint?: boolean; title?: string } = {}
-): string {
-  const size = getLabelSize(options.labelSize ?? "50x30");
+): Promise<string> {
+  const size = getLabelSize(options.labelSize ?? "40x20");
+  const compact = size.heightMm <= 22;
+  const mid = size.heightMm <= 30;
   const sorted = expandCopies(
     sortInventory(items.filter((p) => (p.slug || p.id || "").trim())),
     options.copies ?? 1
   );
   const generatedAt = new Date().toLocaleString("es-PE");
-  const labels = sorted
-    .map((item) => buildLabelHtml(buildLabelViewModel(item, options)))
-    .join("\n");
+  const views = await Promise.all(sorted.map((item) => buildLabelViewModel(item, options)));
+  const labels = views.map((view) => buildLabelHtml(view)).join("\n");
   const autoPrint = docOptions.autoPrint !== false;
   const title = docOptions.title || `Etiquetas (${sorted.length})`;
+  const symbology = options.symbology ?? "qr";
 
   return `<!DOCTYPE html>
 <html lang="es">
@@ -226,7 +522,7 @@ export function buildInventoryBarcodeDocument(
       width: ${size.widthMm}mm;
       background: #fff;
       color: #000;
-      font-family: Arial, Helvetica, sans-serif;
+      font-family: Arial Black, Arial, Helvetica, sans-serif;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -261,10 +557,10 @@ export function buildInventoryBarcodeDocument(
     .label {
       width: ${size.widthMm}mm;
       height: ${size.heightMm}mm;
-      padding: 1.6mm 1.8mm 1.4mm;
+      padding: ${compact ? "1.2mm 1.6mm 1mm" : "1.6mm 1.8mm 1.4mm"};
       display: flex;
       flex-direction: column;
-      gap: 0.6mm;
+      gap: ${compact ? "0.8mm" : "0.6mm"};
       overflow: hidden;
       page-break-after: always;
       break-after: page;
@@ -276,26 +572,111 @@ export function buildInventoryBarcodeDocument(
       page-break-after: auto;
       break-after: auto;
     }
+    /* Purista 4×2 cm horizontal: QR/barras | marca */
+    .label--pure {
+      flex-direction: row;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 1.6mm;
+      padding: 1.2mm 1.8mm;
+    }
+    .label--pure .symbol {
+      flex: 0 0 auto;
+      width: 15mm;
+      height: 15mm;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .label--pure .qr svg,
+    .label--pure .bars svg {
+      width: 15mm !important;
+      height: 15mm !important;
+      display: block;
+    }
+    .label--pure .bars {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+    }
+    .label--pure .bars svg {
+      width: 100% !important;
+      height: 12mm !important;
+    }
+    .label--pure .brand-col {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.3mm;
+    }
+    /* Placa oscura: los logos reales (Apolo/Overts/Valtrom) tienen partes blancas
+       que desaparecen sobre el sticker blanco. */
+    .label--pure .brand-plate {
+      width: 100%;
+      max-width: 20mm;
+      height: 16.5mm;
+      background: #000;
+      border-radius: 1.2mm;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.7mm;
+      overflow: hidden;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .label--pure .brand-logo {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      object-position: center;
+      display: block;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
     .brand {
-      border-bottom: 0.35mm solid #000;
+      display: flex;
+      align-items: center;
+      gap: 0.7mm;
+      border-bottom: 0.3mm solid #000;
       padding-bottom: 0.4mm;
       line-height: 1;
+      min-height: 0;
+    }
+    .brand-icon {
+      display: inline-flex;
+      flex-shrink: 0;
+      width: 4mm;
+      height: 4mm;
+    }
+    .brand-icon svg {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
     .mark {
-      font-size: ${size.heightMm <= 30 ? "7.5pt" : "9pt"};
+      font-size: ${mid ? "7.5pt" : "9pt"};
       font-weight: 900;
       letter-spacing: 0.08em;
       text-transform: uppercase;
+      white-space: nowrap;
+      overflow: hidden;
     }
     .name {
-      font-size: ${size.heightMm <= 30 ? "8pt" : "10pt"};
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: ${mid ? "8pt" : "10pt"};
       font-weight: 700;
-      line-height: 1.15;
-      max-height: ${size.heightMm <= 30 ? "2.4em" : "2.6em"};
+      line-height: 1.1;
+      max-height: ${mid ? "2.4em" : "2.6em"};
       overflow: hidden;
     }
     .meta {
-      font-size: ${size.heightMm <= 30 ? "6.5pt" : "7.5pt"};
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: ${mid ? "6.5pt" : "7.5pt"};
       color: #000;
       opacity: 0.85;
       white-space: nowrap;
@@ -312,15 +693,17 @@ export function buildInventoryBarcodeDocument(
     .barcode svg {
       width: 100%;
       height: auto;
-      max-height: ${size.heightMm <= 30 ? "12mm" : "16mm"};
+      max-height: ${mid ? "12mm" : "16mm"};
+      shape-rendering: crispEdges;
+      image-rendering: pixelated;
     }
     .footer {
       display: flex;
       justify-content: space-between;
       gap: 1mm;
-      font-size: ${size.heightMm <= 30 ? "6pt" : "7pt"};
+      font-size: ${mid ? "6pt" : "7pt"};
       font-family: Consolas, "Courier New", monospace;
-      line-height: 1.1;
+      line-height: 1.05;
     }
     .sku { font-weight: 700; word-break: break-all; }
     .extra { white-space: nowrap; }
@@ -343,7 +726,7 @@ export function buildInventoryBarcodeDocument(
 <body>
   <div class="screen-bar">
     <div>
-      <h1>Etiquetas térmicas · B/N</h1>
+      <h1>Etiquetas · ${symbology === "qr" ? "QR" : "Code128"} · Apolo / Overts / Valtrom</h1>
       <p>${sorted.length} etiqueta(s) · ${size.widthMm}×${size.heightMm} mm · ${escapeHtml(generatedAt)}</p>
     </div>
     <button type="button" id="print-btn">Imprimir</button>
@@ -400,10 +783,10 @@ function safeFilePart(value: string): string {
 }
 
 /** Descarga un HTML listo para guardar y abrir después (botón Imprimir, sin autoprint). */
-export function downloadBarcodeLabelsHtml(
+export async function downloadBarcodeLabelsHtml(
   items: InventoryBarcodeItem[],
   options: BarcodePrintOptions = {}
-): { ok: boolean; count: number; filename?: string; error?: string } {
+): Promise<{ ok: boolean; count: number; filename?: string; error?: string }> {
   if (typeof window === "undefined") {
     return { ok: false, count: 0, error: "Solo disponible en el navegador." };
   }
@@ -412,8 +795,8 @@ export function downloadBarcodeLabelsHtml(
     return { ok: false, count: 0, error: "No hay productos para generar." };
   }
   const count = expandCopies(printable, options.copies ?? 1).length;
-  const size = getLabelSize(options.labelSize ?? "50x30");
-  const html = buildInventoryBarcodeDocument(printable, options, {
+  const size = getLabelSize(options.labelSize ?? "40x20");
+  const html = await buildInventoryBarcodeDocument(printable, options, {
     autoPrint: false,
     title: `Etiquetas Apolo ${size.widthMm}x${size.heightMm}mm`,
   });
@@ -425,7 +808,16 @@ export function downloadBarcodeLabelsHtml(
 function loadSvgImage(svg: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+    // Algunos motores fallan con width="100%" al rasterizar: forzar px del viewBox.
+    const fixed = svg.replace(
+      /<svg([^>]*?)width="100%"/i,
+      (_m, attrs: string) => {
+        const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/i.exec(svg);
+        const w = vb ? vb[1] : "300";
+        return `<svg${attrs}width="${w}"`;
+      }
+    );
+    const blob = new Blob([fixed], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     img.onload = () => {
       URL.revokeObjectURL(url);
@@ -439,16 +831,114 @@ function loadSvgImage(svg: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Renderiza una etiqueta a PNG (203 dpi, típico de impresoras térmicas). */
+function loadUrlImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("No se pudo cargar el logo."));
+    img.src = src;
+  });
+}
+
+/** Dibuja el logo real sobre placa negra (así se ven las partes claras del logo). */
+async function drawBrandLogo(
+  ctx: CanvasRenderingContext2D,
+  src: string,
+  x: number,
+  y: number,
+  maxW: number,
+  maxH: number
+) {
+  const pad = Math.max(3, Math.round(Math.min(maxW, maxH) * 0.06));
+  const radius = Math.max(4, Math.round(Math.min(maxW, maxH) * 0.08));
+
+  // Placa negra
+  ctx.fillStyle = "#000000";
+  ctx.beginPath();
+  const r = radius;
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + maxW, y, x + maxW, y + maxH, r);
+  ctx.arcTo(x + maxW, y + maxH, x, y + maxH, r);
+  ctx.arcTo(x, y + maxH, x, y, r);
+  ctx.arcTo(x, y, x + maxW, y, r);
+  ctx.closePath();
+  ctx.fill();
+
+  const img = await loadUrlImage(src);
+  const boxW = maxW - pad * 2;
+  const boxH = maxH - pad * 2;
+  const scale = Math.min(boxW / img.width, boxH / img.height);
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+  const dx = x + Math.round((maxW - w) / 2);
+  const dy = y + Math.round((maxH - h) / 2);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(img, dx, dy, w, h);
+}
+
+/** Inyecta pHYs (DPI) para que BIENEX/apps abran el PNG a tamaño real sin agrandar. */
+async function withPngDpi(blob: Blob, dpi: number): Promise<Blob> {
+  try {
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    if (buf.length < 33 || buf[0] !== 0x89 || buf[1] !== 0x50) return blob;
+
+    const ppm = Math.round(dpi * 39.3700787);
+    const phys = new Uint8Array(9);
+    const view = new DataView(phys.buffer);
+    view.setUint32(0, ppm);
+    view.setUint32(4, ppm);
+    phys[8] = 1; // metro
+
+    const type = new TextEncoder().encode("pHYs");
+    const chunkData = new Uint8Array(4 + 4 + 9 + 4);
+    const dv = new DataView(chunkData.buffer);
+    dv.setUint32(0, 9);
+    chunkData.set(type, 4);
+    chunkData.set(phys, 8);
+    // CRC de type+data
+    const crcBuf = new Uint8Array(4 + 9);
+    crcBuf.set(type, 0);
+    crcBuf.set(phys, 4);
+    dv.setUint32(8 + 9, pngCrc32(crcBuf));
+
+    // Insertar pHYs justo después de IHDR (bytes 8..33 = length+IHDR+crc)
+    const ihdrEnd = 8 + 4 + 4 + 13 + 4;
+    const out = new Uint8Array(buf.length + chunkData.length);
+    out.set(buf.subarray(0, ihdrEnd), 0);
+    out.set(chunkData, ihdrEnd);
+    out.set(buf.subarray(ihdrEnd), ihdrEnd + chunkData.length);
+    return new Blob([out], { type: "image/png" });
+  } catch {
+    return blob;
+  }
+}
+
+function pngCrc32(data: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < data.length; i++) {
+    c ^= data[i];
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * PNG exacto para BIENEX (203 dpi).
+ * Sticker 40×20 → 320×160 px. Purista: QR (recomendado) + marca.
+ */
 export async function renderLabelPngBlob(
   item: InventoryBarcodeItem,
   options: BarcodePrintOptions = {},
-  dpi = 203
+  dpi = THERMAL_LABEL_DPI
 ): Promise<Blob> {
-  const size = getLabelSize(options.labelSize ?? "50x30");
-  const view = buildLabelViewModel(item, options);
-  const width = Math.max(1, Math.round((size.widthMm / 25.4) * dpi));
-  const height = Math.max(1, Math.round((size.heightMm / 25.4) * dpi));
+  const size = getLabelSize(options.labelSize ?? "40x20");
+  const view = await buildLabelViewModel(item, options);
+  const px = labelPixelSize(size, dpi);
+  const width = px.width;
+  const height = px.height;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -459,64 +949,113 @@ export async function renderLabelPngBlob(
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = "#000000";
   ctx.textBaseline = "top";
+  ctx.imageSmoothingEnabled = false;
 
-  const padX = Math.round(width * 0.05);
-  const padY = Math.round(height * 0.06);
-  let y = padY;
+  const compact = size.heightMm <= 22;
+  const padX = Math.round(width * (compact ? 0.04 : 0.05));
+  const padY = Math.round(height * (compact ? 0.06 : 0.06));
   const contentW = width - padX * 2;
 
-  if (view.showBrandMark) {
-    const brandSize = Math.max(10, Math.round(height * 0.11));
-    ctx.font = `900 ${brandSize}px Arial, Helvetica, sans-serif`;
-    ctx.fillText(view.brandMark, padX, y, contentW);
-    y += brandSize + Math.round(height * 0.02);
-    ctx.fillRect(padX, y, contentW, Math.max(1, Math.round(height * 0.012)));
-    y += Math.round(height * 0.035);
+  if (compact) {
+    // ——— Purista horizontal: [QR]  overts ———
+    const symbolSize = Math.min(height - padY * 2, Math.round(width * 0.42));
+    const symbolX = padX;
+    const symbolY = Math.round((height - symbolSize) / 2);
+
+    if (view.symbology === "qr") {
+      await drawQrToCanvas(ctx, view.payload, symbolX, symbolY, symbolSize);
+    } else {
+      drawCode128ToCanvas(ctx, view.payload, {
+        x: symbolX,
+        y: symbolY + Math.round(symbolSize * 0.1),
+        maxWidth: symbolSize,
+        height: Math.round(symbolSize * 0.8),
+        quietZone: 8,
+      });
+    }
+
+    if (view.showBrandMark) {
+      const textX = symbolX + symbolSize + Math.round(width * 0.03);
+      const textW = Math.max(48, width - textX - padX);
+      const textH = height - padY * 2;
+      try {
+        await drawBrandLogo(ctx, view.brandLogoUrl, textX, padY, textW, textH);
+      } catch {
+        const nameSize = Math.max(14, Math.round(height * 0.18));
+        ctx.font = `800 ${nameSize}px Arial, Helvetica, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(view.brandDisplayName, textX + textW / 2, height / 2, textW);
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+      }
+    }
+  } else {
+    let y = padY;
+
+    if (view.showBrandMark) {
+      const brandSize = Math.max(11, Math.round(height * 0.11));
+      ctx.font = `900 ${brandSize}px Arial, Helvetica, sans-serif`;
+      ctx.fillText(view.brandMark, padX, y, contentW);
+      y += brandSize + Math.round(height * 0.02);
+      ctx.fillRect(padX, y, contentW, Math.max(1, Math.round(height * 0.012)));
+      y += Math.round(height * 0.035);
+    }
+
+    const nameSize = Math.max(9, Math.round(height * 0.12));
+    ctx.font = `700 ${nameSize}px Arial, Helvetica, sans-serif`;
+    const nameLines = wrapCanvasText(ctx, view.nameShort || view.name, contentW, 2);
+    for (const line of nameLines) {
+      ctx.fillText(line, padX, y, contentW);
+      y += nameSize + 2;
+    }
+
+    if (view.meta) {
+      const metaSize = Math.max(8, Math.round(height * 0.08));
+      ctx.font = `400 ${metaSize}px Arial, Helvetica, sans-serif`;
+      ctx.fillText(view.meta, padX, y, contentW);
+      y += metaSize + Math.round(height * 0.02);
+    }
+
+    const footerH = Math.round(height * 0.12);
+    const barcodeTop = y;
+    const barcodeBottom = height - padY - footerH;
+    const barcodeAreaH = Math.max(24, barcodeBottom - barcodeTop);
+    if (view.symbology === "qr") {
+      const q = Math.min(contentW, barcodeAreaH);
+      await drawQrToCanvas(
+        ctx,
+        view.payload,
+        padX + Math.round((contentW - q) / 2),
+        barcodeTop + Math.round((barcodeAreaH - q) / 2),
+        q
+      );
+    } else {
+      drawCode128ToCanvas(ctx, view.payload, {
+        x: padX,
+        y: barcodeTop,
+        maxWidth: contentW,
+        height: barcodeAreaH,
+        quietZone: 10,
+      });
+    }
+
+    const footerSize = Math.max(7, Math.round(height * 0.075));
+    ctx.font = `700 ${footerSize}px Consolas, "Courier New", monospace`;
+    const footerY = height - padY - footerSize;
+    if (view.showSkuText) ctx.fillText(view.code, padX, footerY, contentW * 0.65);
+    if (view.footerRight) {
+      const tw = ctx.measureText(view.footerRight).width;
+      ctx.font = `400 ${footerSize}px Consolas, "Courier New", monospace`;
+      ctx.fillText(view.footerRight, Math.max(padX, width - padX - tw), footerY);
+    }
   }
 
-  const nameSize = Math.max(11, Math.round(height * 0.12));
-  ctx.font = `700 ${nameSize}px Arial, Helvetica, sans-serif`;
-  const nameLines = wrapCanvasText(ctx, view.name, contentW, 2);
-  for (const line of nameLines) {
-    ctx.fillText(line, padX, y, contentW);
-    y += nameSize + 2;
-  }
-
-  if (view.meta) {
-    const metaSize = Math.max(9, Math.round(height * 0.08));
-    ctx.font = `400 ${metaSize}px Arial, Helvetica, sans-serif`;
-    ctx.fillText(view.meta, padX, y, contentW);
-    y += metaSize + Math.round(height * 0.02);
-  }
-
-  const footerH = Math.round(height * 0.12);
-  const barcodeTop = y;
-  const barcodeBottom = height - padY - footerH;
-  const barcodeAreaH = Math.max(20, barcodeBottom - barcodeTop);
-  const barcodeImg = await loadSvgImage(view.barcodeSvg);
-  const barcodeMaxW = contentW;
-  const scale = Math.min(barcodeMaxW / barcodeImg.width, barcodeAreaH / barcodeImg.height);
-  const bw = Math.max(1, Math.round(barcodeImg.width * scale));
-  const bh = Math.max(1, Math.round(barcodeImg.height * scale));
-  const bx = padX + Math.round((contentW - bw) / 2);
-  const by = barcodeTop + Math.round((barcodeAreaH - bh) / 2);
-  ctx.drawImage(barcodeImg, bx, by, bw, bh);
-
-  const footerSize = Math.max(8, Math.round(height * 0.075));
-  ctx.font = `700 ${footerSize}px Consolas, "Courier New", monospace`;
-  const footerY = height - padY - footerSize;
-  if (view.showSkuText) ctx.fillText(view.code, padX, footerY, contentW * 0.65);
-  if (view.footerRight) {
-    const tw = ctx.measureText(view.footerRight).width;
-    ctx.font = `400 ${footerSize}px Consolas, "Courier New", monospace`;
-    ctx.fillText(view.footerRight, Math.max(padX, width - padX - tw), footerY);
-  }
-
-  const blob = await new Promise<Blob | null>((resolve) =>
+  const raw = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((b) => resolve(b), "image/png")
   );
-  if (!blob) throw new Error("No se pudo generar el PNG.");
-  return blob;
+  if (!raw) throw new Error("No se pudo generar el PNG.");
+  return withPngDpi(raw, dpi);
 }
 
 function wrapCanvasText(
@@ -580,10 +1119,11 @@ export async function downloadBarcodeLabelsPng(
       const item = printable[i];
       const blob = await renderLabelPngBlob(item, options);
       const base = safeFilePart(barcodeValue(item) || item.name);
+      const size = getLabelSize(options.labelSize ?? "40x20");
       const filename =
         printable.length === 1
-          ? stampFilename(`etiqueta-${base}`, "png")
-          : `etiqueta-${String(i + 1).padStart(2, "0")}-${base}.png`;
+          ? stampFilename(`bienex-${size.id}-${base}`, "png")
+          : `bienex-${size.id}-${String(i + 1).padStart(2, "0")}-${base}.png`;
       triggerDownload(blob, filename);
       // Evita que el navegador bloquee descargas en ráfaga.
       if (i < printable.length - 1) {
@@ -661,14 +1201,14 @@ export function deleteSavedBarcodeBatch(id: string): void {
  * Abre impresión en iframe oculto (más fiable que popup vacío en impresoras de etiquetas).
  * Si el iframe falla, intenta ventana emergente.
  */
-export function printInventoryBarcodes(
+export async function printInventoryBarcodes(
   items: InventoryBarcodeItem[],
   options: BarcodePrintOptions = {}
-): {
+): Promise<{
   ok: boolean;
   count: number;
   error?: string;
-} {
+}> {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return { ok: false, count: 0, error: "Solo disponible en el navegador." };
   }
@@ -679,7 +1219,7 @@ export function printInventoryBarcodes(
   }
 
   const count = expandCopies(printable, options.copies ?? 1).length;
-  const html = buildInventoryBarcodeDocument(printable, options);
+  const html = await buildInventoryBarcodeDocument(printable, options);
 
   try {
     const existing = document.getElementById("apolo-barcode-print-frame");
@@ -712,20 +1252,15 @@ export function printInventoryBarcodes(
       }, 1500);
     };
 
-    const trigger = () => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } catch {
-        return printViaPopup(html, count);
-      } finally {
-        cleanup();
-      }
-      return { ok: true, count };
-    };
-
-    // Dar tiempo a que el SVG se pinte antes del diálogo.
-    setTimeout(trigger, 400);
+    await new Promise((r) => setTimeout(r, 400));
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } catch {
+      cleanup();
+      return printViaPopup(html, count);
+    }
+    cleanup();
     return { ok: true, count };
   } catch {
     return printViaPopup(html, count);
