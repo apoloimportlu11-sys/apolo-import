@@ -41,3 +41,15 @@ next-env.d.ts
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+
+# mobile (Capacitor / Vite)
+/mobile/node_modules/
+/mobile/dist/
+/mobile/.env
+/mobile/.env.*
+!/mobile/.env.example
+/mobile/android/.gradle/
+/mobile/android/**/build/
+/mobile/android/local.properties
+/mobile/android/captures/
+/mobile/*.keystore

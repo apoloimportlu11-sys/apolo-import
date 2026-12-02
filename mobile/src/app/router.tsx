@@ -1,0 +1,36 @@
+import { createBrowserRouter } from 'react-router-dom'
+import { AppShell } from '../components/layout/AppShell.tsx'
+import { RequireAuth } from '../components/layout/RequireAuth.tsx'
+import { LoginPage } from '../features/auth/LoginPage.tsx'
+import { CustomerProfilePage } from '../features/customers/CustomerProfilePage.tsx'
+import { CustomersPage } from '../features/customers/CustomersPage.tsx'
+import { DashboardPage } from '../features/dashboard/DashboardPage.tsx'
+import { MapPage } from '../features/map/MapPage.tsx'
+import { OrdersPage } from '../features/orders/OrdersPage.tsx'
+import { ProfilePage } from '../features/profile/ProfilePage.tsx'
+import { VisitFormPage } from '../features/visits/VisitFormPage.tsx'
+import { VisitsPage } from '../features/visits/VisitsPage.tsx'
+
+export const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
+  {
+    element: <RequireAuth />,
+    children: [
+      {
+        path: '/',
+        element: <AppShell />,
+        children: [
+          { index: true, element: <DashboardPage /> },
+          { path: 'mapa', element: <MapPage /> },
+          { path: 'clientes', element: <CustomersPage /> },
+          { path: 'clientes/:customerId', element: <CustomerProfilePage /> },
+          { path: 'visitas', element: <VisitsPage /> },
+          { path: 'visitas/nueva', element: <VisitFormPage /> },
+          { path: 'pedidos', element: <OrdersPage /> },
+          { path: 'historial', element: <VisitsPage /> },
+          { path: 'perfil', element: <ProfilePage /> },
+        ],
+      },
+    ],
+  },
+])
