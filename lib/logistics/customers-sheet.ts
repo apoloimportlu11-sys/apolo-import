@@ -5,6 +5,7 @@ export type BuiltinSheetKey =
   | "contact_name"
   | "phone"
   | "address"
+  | "zone"
   | "document_id"
   | "email"
   | "city"
@@ -18,12 +19,14 @@ export type SheetColumn = {
   width: string;
 };
 
+/** Orden exacto del Excel CLIENTES del negocio. */
 export const BUILTIN_COLUMNS: SheetColumn[] = [
-  { id: "name", key: "name", label: "NOMBRE DE ESTABLECIMIENTO", builtin: true, width: "min-w-[220px]" },
+  { id: "name", key: "name", label: "NOMBRE DE ESTABLECIMIENTO", builtin: true, width: "min-w-[240px]" },
   { id: "contact_name", key: "contact_name", label: "CLIENTE", builtin: true, width: "min-w-[180px]" },
   { id: "phone", key: "phone", label: "CELULAR", builtin: true, width: "min-w-[120px]" },
   { id: "address", key: "address", label: "DIRECCION", builtin: true, width: "min-w-[220px]" },
-  { id: "document_id", key: "document_id", label: "RUC/DNI", builtin: true, width: "min-w-[130px]" },
+  { id: "zone", key: "zone", label: "ZONA", builtin: true, width: "min-w-[120px]" },
+  { id: "document_id", key: "document_id", label: "RUC/DNI", builtin: true, width: "min-w-[140px]" },
   { id: "email", key: "email", label: "EMAIL", builtin: true, width: "min-w-[180px]" },
   { id: "city", key: "city", label: "CIUDAD", builtin: true, width: "min-w-[130px]" },
   { id: "notes", key: "notes", label: "NOTAS", builtin: true, width: "min-w-[180px]" },
@@ -34,11 +37,11 @@ export const DEFAULT_VISIBLE_KEYS = [
   "contact_name",
   "phone",
   "address",
+  "zone",
   "document_id",
-  "city",
 ] as const;
 
-const COLS_STORAGE_KEY = "apolo.logistica.clientes.columns.v2";
+const COLS_STORAGE_KEY = "apolo.logistica.clientes.columns.v3";
 const DRAFT_STORAGE_KEY = "apolo.logistica.clientes.draft.v1";
 
 export function slugifyColumnKey(label: string) {
@@ -68,19 +71,26 @@ export function loadColumnConfig(): { columns: SheetColumn[]; visibleIds: string
       custom?: Array<{ id: string; key: string; label: string }>;
       visibleIds?: string[];
     };
-    const custom = (parsed.custom || []).map((c) => ({
-      id: c.id,
-      key: c.key,
-      label: c.label.toUpperCase(),
-      builtin: false,
-      width: "min-w-[150px]",
-    }));
+    const custom = (parsed.custom || [])
+      .filter((c) => !BUILTIN_COLUMNS.some((b) => b.key === c.key || b.id === c.id))
+      .map((c) => ({
+        id: c.id,
+        key: c.key,
+        label: c.label.toUpperCase(),
+        builtin: false,
+        width: "min-w-[150px]",
+      }));
     const columns = [...BUILTIN_COLUMNS, ...custom];
-    const visibleIds =
+    let visibleIds =
       parsed.visibleIds && parsed.visibleIds.length > 0
         ? parsed.visibleIds.filter((id) => columns.some((c) => c.id === id))
         : [...DEFAULT_VISIBLE_KEYS];
     if (!visibleIds.includes("name")) visibleIds.unshift("name");
+    if (!visibleIds.includes("zone")) {
+      const docIdx = visibleIds.indexOf("document_id");
+      if (docIdx >= 0) visibleIds.splice(docIdx, 0, "zone");
+      else visibleIds.push("zone");
+    }
     return { columns, visibleIds };
   } catch {
     return { columns: BUILTIN_COLUMNS, visibleIds: [...DEFAULT_VISIBLE_KEYS] };
@@ -102,16 +112,23 @@ export function saveColumnConfig(columns: SheetColumn[], visibleIds: string[]) {
 }
 
 export function customerToSheetFields(row: CrmCustomer): CustomerSheetFields {
+  const extra = { ...(row.sheet_extra || {}) };
+  // Compat: zona antigua en sheet_extra
+  const zoneFromExtra = extra.zone || extra.zona || "";
+  if (extra.zone) delete extra.zone;
+  if (extra.zona) delete extra.zona;
+
   return {
     name: row.name || "",
     contact_name: row.contact_name || "",
     phone: row.phone || "",
     address: row.address || "",
+    zone: row.zone || zoneFromExtra || "",
     document_id: row.document_id || "",
     email: row.email || "",
     city: row.city || "",
     notes: row.notes || "",
-    sheet_extra: row.sheet_extra || {},
+    sheet_extra: extra,
   };
 }
 
@@ -190,6 +207,184 @@ export type SheetIssue = {
   severity: "error" | "warn";
 };
 
+export type DuplicateMatchReason = "document" | "phone" | "name_address" | "name" | "same_row";
+
+export type DuplicateMatch = {
+  incomingIndex: number;
+  reason: DuplicateMatchReason;
+  matchedId?: string;
+  matchedName?: string;
+  message: string;
+};
+
+function digitsOnly(value: string | null | undefined) {
+  return String(value || "").replace(/\D/g, "");
+}
+
+function normText(value: string | null | undefined) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+/** Huella para detectar el mismo cliente / mismos datos. */
+export function customerFingerprint(row: CustomerSheetFields) {
+  const document = digitsOnly(row.document_id);
+  const phone = digitsOnly(row.phone);
+  const name = normText(row.name);
+  const address = normText(row.address);
+  return {
+    document,
+    phone,
+    name,
+    address,
+    nameAddress: name && address ? `${name}|${address}` : "",
+  };
+}
+
+/**
+ * Compara filas entrantes contra la base (y entre sí).
+ * Prioridad: RUC/DNI → celular → nombre+dirección → nombre exacto.
+ */
+export function findDuplicateMatches(
+  incoming: CustomerSheetFields[],
+  existing: Array<CustomerSheetFields & { id?: string }>
+): DuplicateMatch[] {
+  const matches: DuplicateMatch[] = [];
+  const byDoc = new Map<string, { id?: string; name: string }>();
+  const byPhone = new Map<string, { id?: string; name: string }>();
+  const byNameAddress = new Map<string, { id?: string; name: string }>();
+  const byName = new Map<string, { id?: string; name: string }>();
+
+  existing.forEach((row) => {
+    const fp = customerFingerprint(row);
+    const ref = { id: row.id, name: row.name || "Sin nombre" };
+    if (fp.document) byDoc.set(fp.document, ref);
+    if (fp.phone && fp.phone.length >= 7) byPhone.set(fp.phone, ref);
+    if (fp.nameAddress) byNameAddress.set(fp.nameAddress, ref);
+    if (fp.name) byName.set(fp.name, ref);
+  });
+
+  const seenDoc = new Set<string>();
+  const seenPhone = new Set<string>();
+  const seenNameAddress = new Set<string>();
+  const seenName = new Set<string>();
+
+  incoming.forEach((row, index) => {
+    const fp = customerFingerprint(row);
+    if (!fp.name && !fp.document && !fp.phone) return;
+
+    if (fp.document) {
+      if (seenDoc.has(fp.document)) {
+        matches.push({
+          incomingIndex: index,
+          reason: "same_row",
+          message: `RUC/DNI ${fp.document} repetido en el archivo`,
+        });
+        return;
+      }
+      const hit = byDoc.get(fp.document);
+      if (hit) {
+        matches.push({
+          incomingIndex: index,
+          reason: "document",
+          matchedId: hit.id,
+          matchedName: hit.name,
+          message: `Ya existe con RUC/DNI ${fp.document}: ${hit.name}`,
+        });
+        return;
+      }
+      seenDoc.add(fp.document);
+    }
+
+    if (fp.phone && fp.phone.length >= 7) {
+      if (seenPhone.has(fp.phone)) {
+        matches.push({
+          incomingIndex: index,
+          reason: "same_row",
+          message: `Celular ${fp.phone} repetido en el archivo`,
+        });
+        return;
+      }
+      const hit = byPhone.get(fp.phone);
+      if (hit) {
+        matches.push({
+          incomingIndex: index,
+          reason: "phone",
+          matchedId: hit.id,
+          matchedName: hit.name,
+          message: `Ya existe con celular ${fp.phone}: ${hit.name}`,
+        });
+        return;
+      }
+      seenPhone.add(fp.phone);
+    }
+
+    if (fp.nameAddress) {
+      if (seenNameAddress.has(fp.nameAddress)) {
+        matches.push({
+          incomingIndex: index,
+          reason: "same_row",
+          message: "Mismo establecimiento y dirección en el archivo",
+        });
+        return;
+      }
+      const hit = byNameAddress.get(fp.nameAddress);
+      if (hit) {
+        matches.push({
+          incomingIndex: index,
+          reason: "name_address",
+          matchedId: hit.id,
+          matchedName: hit.name,
+          message: `Mismos datos (nombre + dirección) que: ${hit.name}`,
+        });
+        return;
+      }
+      seenNameAddress.add(fp.nameAddress);
+    } else if (fp.name) {
+      if (seenName.has(fp.name)) {
+        matches.push({
+          incomingIndex: index,
+          reason: "same_row",
+          message: `Nombre "${row.name}" repetido en el archivo`,
+        });
+        return;
+      }
+      const hit = byName.get(fp.name);
+      if (hit) {
+        matches.push({
+          incomingIndex: index,
+          reason: "name",
+          matchedId: hit.id,
+          matchedName: hit.name,
+          message: `Ya existe establecimiento con el mismo nombre: ${hit.name}`,
+        });
+        return;
+      }
+      seenName.add(fp.name);
+    }
+  });
+
+  return matches;
+}
+
+export function splitUniqueAndDuplicates<T extends CustomerSheetFields>(
+  incoming: T[],
+  existing: Array<CustomerSheetFields & { id?: string }>
+) {
+  const matches = findDuplicateMatches(incoming, existing);
+  const dupIndexes = new Set(matches.map((m) => m.incomingIndex));
+  const unique = incoming.filter((_, i) => !dupIndexes.has(i));
+  const duplicates = matches.map((m) => ({
+    ...m,
+    row: incoming[m.incomingIndex],
+  }));
+  return { unique, duplicates, matches };
+}
+
 export function analyzeSheetRows(
   rows: Array<CustomerSheetFields & { localId: string; id?: string }>
 ) {
@@ -203,7 +398,9 @@ export function analyzeSheetRows(
   let missingDoc = 0;
   let missingPhone = 0;
   let missingAddress = 0;
+  let missingZone = 0;
   const cities = new Map<string, number>();
+  const zones = new Map<string, number>();
 
   filled.forEach((row) => {
     const label = row.name || row.contact_name || "Sin nombre";
@@ -242,9 +439,12 @@ export function analyzeSheetRows(
     }
     if (!row.phone?.trim()) missingPhone += 1;
     if (!row.address?.trim()) missingAddress += 1;
+    if (!row.zone?.trim()) missingZone += 1;
 
     const city = (row.city || "").trim() || "Sin ciudad";
     cities.set(city, (cities.get(city) || 0) + 1);
+    const zone = (row.zone || "").trim() || "Sin zona";
+    zones.set(zone, (zones.get(zone) || 0) + 1);
 
     const docKey = String(row.document_id || "").replace(/\D/g, "");
     if (docKey) {
@@ -294,6 +494,11 @@ export function analyzeSheetRows(
     .slice(0, 6)
     .map(([city, count]) => ({ city, count }));
 
+  const topZones = [...zones.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([zone, count]) => ({ zone, count }));
+
   return {
     totalFilled: filled.length,
     withRuc,
@@ -301,10 +506,12 @@ export function analyzeSheetRows(
     missingDoc,
     missingPhone,
     missingAddress,
+    missingZone,
     duplicateCount: duplicateLocalIds.size,
     errorCount: issues.filter((i) => i.severity === "error").length,
     warnCount: issues.filter((i) => i.severity === "warn").length,
     topCities,
+    topZones,
     issues,
     duplicateLocalIds,
   };

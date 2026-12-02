@@ -16,29 +16,30 @@ async function loadExcelJS() {
   return (mod as { default?: typeof import("exceljs") }).default ?? mod;
 }
 
+/** Colores del Excel CLIENTES del negocio */
 const HEADER_FILL = {
   type: "pattern" as const,
   pattern: "solid" as const,
-  fgColor: { argb: "FF44546A" },
+  fgColor: { argb: "FFBDD7EE" },
 };
 
 const TITLE_FILL = {
   type: "pattern" as const,
   pattern: "solid" as const,
-  fgColor: { argb: "FF2F5496" },
+  fgColor: { argb: "FFFFFFFF" },
 };
 
 const BAND_FILL = {
   type: "pattern" as const,
   pattern: "solid" as const,
-  fgColor: { argb: "FFD6DCE4" },
+  fgColor: { argb: "FFDEEBF7" },
 };
 
 const THIN_BORDER = {
-  top: { style: "thin" as const, color: { argb: "FF8FA0B3" } },
-  left: { style: "thin" as const, color: { argb: "FF8FA0B3" } },
-  bottom: { style: "thin" as const, color: { argb: "FF8FA0B3" } },
-  right: { style: "thin" as const, color: { argb: "FF8FA0B3" } },
+  top: { style: "thin" as const, color: { argb: "FF9DC3E6" } },
+  left: { style: "thin" as const, color: { argb: "FF9DC3E6" } },
+  bottom: { style: "thin" as const, color: { argb: "FF9DC3E6" } },
+  right: { style: "thin" as const, color: { argb: "FF9DC3E6" } },
 };
 
 function normalizeHeader(value: unknown) {
@@ -88,6 +89,9 @@ function mapHeaderToColumn(
     return columns.find((c) => c.key === "phone") || null;
   }
   if (h.includes("DIRECCION")) return columns.find((c) => c.key === "address") || null;
+  if (h === "ZONA" || h.includes("SECTOR") || h.includes("RUTA COMERCIAL")) {
+    return columns.find((c) => c.key === "zone") || null;
+  }
   if (h.includes("RUC") || h.includes("DNI") || h.includes("DOCUMENTO")) {
     return columns.find((c) => c.key === "document_id") || null;
   }
@@ -121,16 +125,16 @@ export async function buildCustomersWorkbook(
   sheet.mergeCells(1, 1, 1, lastCol);
   const titleCell = sheet.getCell(1, 1);
   titleCell.value = options?.title || "CLIENTES";
-  titleCell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 14, name: "Calibri" };
+  titleCell.font = { bold: true, color: { argb: "FF1F4E79" }, size: 22, name: "Arial Black" };
   titleCell.alignment = { horizontal: "center", vertical: "middle" };
   titleCell.fill = TITLE_FILL;
-  sheet.getRow(1).height = 28;
+  sheet.getRow(1).height = 36;
 
   const headerRow = sheet.getRow(2);
   columns.forEach((column, index) => {
     const cell = headerRow.getCell(index + 1);
     cell.value = column.label;
-    cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11, name: "Calibri" };
+    cell.font = { bold: true, color: { argb: "FF1F4E79" }, size: 11, name: "Calibri" };
     cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     cell.fill = HEADER_FILL;
     cell.border = THIN_BORDER;
@@ -186,14 +190,15 @@ export async function downloadCustomersExcel(
 export async function downloadCustomersTemplate(columns?: SheetColumn[]) {
   const cols = columns?.length ? columns : BUILTIN_COLUMNS;
   const sample: CustomerSheetFields = {
-    name: "Lubricentro Ejemplo",
-    contact_name: "Nombre Apellido",
-    phone: "999999999",
-    address: "Av. Ejemplo 123",
-    document_id: "20123456789",
-    email: "correo@ejemplo.com",
-    city: "Lima",
-    notes: "Cliente contado",
+    name: "Invertel Peru",
+    contact_name: "",
+    phone: "",
+    address: "Av. M. Castilla 1378",
+    zone: "Hambo",
+    document_id: "20604515816",
+    email: "",
+    city: "",
+    notes: "",
     sheet_extra: {},
   };
   cols
@@ -207,6 +212,7 @@ export async function downloadCustomersTemplate(columns?: SheetColumn[]) {
     contact_name: "",
     phone: "",
     address: "",
+    zone: "",
     document_id: "",
     email: "",
     city: "",
@@ -265,6 +271,7 @@ function applyMappedRow(
     contact_name: "",
     phone: "",
     address: "",
+    zone: "",
     document_id: "",
     email: "",
     city: "",

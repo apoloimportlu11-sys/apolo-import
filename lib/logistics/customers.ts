@@ -11,10 +11,12 @@ export type CrmCustomer = {
   phone?: string | null;
   email?: string | null;
   city?: string | null;
+  zone?: string | null;
   notes?: string | null;
   document_id?: string | null;
   address?: string | null;
   sheet_extra?: Record<string, string> | null;
+  workbook_id?: string | null;
   is_active?: boolean | null;
   default_seller_id?: string | null;
   created_at?: string;
@@ -26,6 +28,7 @@ export type CustomerSheetFields = {
   contact_name?: string | null;
   phone?: string | null;
   address?: string | null;
+  zone?: string | null;
   document_id?: string | null;
   email?: string | null;
   city?: string | null;
@@ -99,6 +102,9 @@ export async function fetchSellers(supabase: SupabaseClient) {
   return (data || []) as SellerOption[];
 }
 
+const CUSTOMER_SELECT =
+  "id,name,contact_name,phone,email,city,zone,notes,document_id,address,sheet_extra,workbook_id,is_active,default_seller_id,created_at,updated_at";
+
 export async function fetchCrmCustomers(
   supabase: SupabaseClient,
   options?: {
@@ -107,15 +113,20 @@ export async function fetchCrmCustomers(
     query?: string;
     limit?: number;
     activeOnly?: boolean;
+    workbookId?: string | null;
   }
 ) {
-  const { data, error } = await supabase
+  let queryBuilder = supabase
     .from("customers")
-    .select(
-      "id,name,contact_name,phone,email,city,notes,document_id,address,sheet_extra,is_active,default_seller_id,created_at,updated_at"
-    )
+    .select(CUSTOMER_SELECT)
     .order("name", { ascending: true })
     .limit(options?.limit || 2000);
+
+  if (options?.workbookId) {
+    queryBuilder = queryBuilder.eq("workbook_id", options.workbookId);
+  }
+
+  const { data, error } = await queryBuilder;
   if (error) throw error;
   let rows = (data || []) as CrmCustomer[];
 
@@ -144,6 +155,7 @@ export async function fetchCrmCustomers(
         c.phone,
         c.email,
         c.city,
+        c.zone,
         c.document_id,
         c.address,
       ]
@@ -166,6 +178,7 @@ export async function upsertCrmCustomer(
     phone?: string | null;
     email?: string | null;
     city?: string | null;
+    zone?: string | null;
     notes?: string | null;
     document_id?: string | null;
     address?: string | null;
@@ -182,6 +195,7 @@ export async function upsertCrmCustomer(
     phone: input.phone?.trim() || null,
     email: input.email?.trim() || null,
     city: input.city?.trim() || null,
+    zone: input.zone?.trim() || null,
     notes: input.notes?.trim() || null,
     document_id: input.document_id?.trim() || null,
     address: input.address?.trim() || null,
@@ -211,11 +225,33 @@ export type SheetUpsertResult = {
   customer: CrmCustomer;
 };
 
+export type SheetUpsertSkipped = {
+  localId?: string;
+  name: string;
+  reason: string;
+  matchedId?: string;
+  matchedName?: string;
+};
+
+export type SheetUpsertBatchResult = {
+  saved: SheetUpsertResult[];
+  skipped: SheetUpsertSkipped[];
+};
+
 export async function upsertCrmCustomerSheetRows(
   supabase: SupabaseClient,
-  rows: Array<CustomerSheetFields & { id?: string; localId?: string }>
-): Promise<SheetUpsertResult[]> {
+  rows: Array<CustomerSheetFields & { id?: string; localId?: string }>,
+  options?: {
+    workbookId?: string | null;
+    /** Evita altas duplicadas contra BD y dentro del lote (por defecto true). */
+    skipDuplicates?: boolean;
+  }
+): Promise<SheetUpsertBatchResult> {
+  const { splitUniqueAndDuplicates } = await import("@/lib/logistics/customers-sheet");
   const now = new Date().toISOString();
+  const workbookId = options?.workbookId || null;
+  const skipDuplicates = options?.skipDuplicates !== false;
+
   const cleaned = rows
     .map((row) => {
       const extra = row.sheet_extra || {};
@@ -234,8 +270,10 @@ export async function upsertCrmCustomerSheetRows(
         document_id: (row.document_id || "").trim() || null,
         email: (row.email || "").trim() || null,
         city: (row.city || "").trim() || null,
+        zone: (row.zone || "").trim() || null,
         notes: (row.notes || "").trim() || null,
         sheet_extra: cleanedExtra,
+        workbook_id: workbookId,
         is_active: true,
         updated_at: now,
       };
@@ -246,10 +284,8 @@ export async function upsertCrmCustomerSheetRows(
     throw new Error("No hay filas válidas para guardar (falta nombre de establecimiento)");
   }
 
-  const selectCols =
-    "id,name,contact_name,phone,email,city,notes,document_id,address,sheet_extra,is_active,default_seller_id,created_at,updated_at";
-
   const results: SheetUpsertResult[] = [];
+  const skipped: SheetUpsertSkipped[] = [];
   const chunkSize = 40;
 
   // Actualizaciones: se preserva localId ↔ id
@@ -260,7 +296,7 @@ export async function upsertCrmCustomerSheetRows(
     const { data, error } = await supabase
       .from("customers")
       .upsert(payload, { onConflict: "id" })
-      .select(selectCols);
+      .select(CUSTOMER_SELECT);
     if (error) throw error;
     const byId = new Map(((data || []) as CrmCustomer[]).map((c) => [c.id, c]));
     chunk.forEach((row) => {
@@ -269,12 +305,49 @@ export async function upsertCrmCustomerSheetRows(
     });
   }
 
-  // Altas: se insertan en el mismo orden para mapear localId
-  const toInsert = cleaned.filter((r) => !r.id);
+  // Altas con control de duplicados
+  let toInsert = cleaned.filter((r) => !r.id);
+  if (skipDuplicates && toInsert.length > 0) {
+    let existingQuery = supabase
+      .from("customers")
+      .select(CUSTOMER_SELECT)
+      .neq("is_active", false)
+      .limit(8000);
+    if (workbookId) existingQuery = existingQuery.eq("workbook_id", workbookId);
+    const { data: existingData, error: existingError } = await existingQuery;
+    if (existingError) throw existingError;
+
+    const existing = ((existingData || []) as CrmCustomer[]).map((c) => ({
+      id: c.id,
+      name: c.name,
+      contact_name: c.contact_name,
+      phone: c.phone,
+      address: c.address,
+      zone: c.zone,
+      document_id: c.document_id,
+      email: c.email,
+      city: c.city,
+      notes: c.notes,
+      sheet_extra: c.sheet_extra || {},
+    }));
+
+    const { unique, duplicates } = splitUniqueAndDuplicates(toInsert, existing);
+    duplicates.forEach((dup) => {
+      skipped.push({
+        localId: dup.row.localId,
+        name: dup.row.name || "Sin nombre",
+        reason: dup.message,
+        matchedId: dup.matchedId,
+        matchedName: dup.matchedName,
+      });
+    });
+    toInsert = unique;
+  }
+
   for (let i = 0; i < toInsert.length; i += chunkSize) {
     const chunk = toInsert.slice(i, i + chunkSize);
     const payload = chunk.map(({ localId: _localId, id: _id, ...rest }) => rest);
-    const { data, error } = await supabase.from("customers").insert(payload).select(selectCols);
+    const { data, error } = await supabase.from("customers").insert(payload).select(CUSTOMER_SELECT);
     if (error) throw error;
     const inserted = (data || []) as CrmCustomer[];
     chunk.forEach((row, idx) => {
@@ -283,7 +356,7 @@ export async function upsertCrmCustomerSheetRows(
     });
   }
 
-  return results;
+  return { saved: results, skipped };
 }
 
 export async function softDeleteCrmCustomer(supabase: SupabaseClient, id: string) {

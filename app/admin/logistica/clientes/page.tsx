@@ -16,12 +16,15 @@ import {
   ArrowDownAZ,
   ArrowLeft,
   ArrowUpAZ,
+  BookPlus,
   Columns3,
   Copy,
   Download,
   FileDown,
   FileSpreadsheet,
+  FilterX,
   Loader2,
+  Paintbrush,
   Plus,
   RefreshCw,
   Rows3,
@@ -44,18 +47,28 @@ import {
   type CustomerSheetFields,
 } from "@/lib/logistics/customers";
 import {
+  archiveCustomerWorkbook,
+  createCustomerWorkbook,
+  DEFAULT_WORKBOOK_ID,
+  fetchCustomerWorkbooks,
+  updateCustomerWorkbook,
+  workbookToColumns,
+  type CustomerWorkbook,
+} from "@/lib/logistics/customer-workbooks";
+import {
   analyzeSheetRows,
   clearDraft,
   getCellValue,
-  loadColumnConfig,
   loadDraft,
-  saveColumnConfig,
   saveDraft,
   setCellValue,
   slugifyColumnKey,
+  splitUniqueAndDuplicates,
   validatePeruDocument,
   type SheetColumn,
   customerToSheetFields,
+  BUILTIN_COLUMNS,
+  DEFAULT_VISIBLE_KEYS,
 } from "@/lib/logistics/customers-sheet";
 import {
   downloadCustomersCsv,
@@ -75,12 +88,16 @@ type SheetRow = CustomerSheetFields & {
 type SortKey = string | null;
 type SortDir = "asc" | "desc";
 type ImportMode = "append" | "replace";
+type DupImportPolicy = "skip" | "ask";
+
+const WORKBOOK_STORAGE_KEY = "apolo.logistica.clientes.workbook.v1";
 
 const EMPTY_FIELDS: CustomerSheetFields = {
   name: "",
   contact_name: "",
   phone: "",
   address: "",
+  zone: "",
   document_id: "",
   email: "",
   city: "",
@@ -152,8 +169,12 @@ export default function ClientesLogisticaPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const activeCellRef = useRef<{ row: number; col: number } | null>(null);
 
-  const [columns, setColumns] = useState<SheetColumn[]>([]);
-  const [visibleIds, setVisibleIds] = useState<string[]>([]);
+  const [workbooks, setWorkbooks] = useState<CustomerWorkbook[]>([]);
+  const [workbookId, setWorkbookId] = useState<string>(DEFAULT_WORKBOOK_ID);
+  const [newBookName, setNewBookName] = useState("");
+  const [creatingBook, setCreatingBook] = useState(false);
+  const [columns, setColumns] = useState<SheetColumn[]>(BUILTIN_COLUMNS);
+  const [visibleIds, setVisibleIds] = useState<string[]>([...DEFAULT_VISIBLE_KEYS]);
   const [rows, setRows] = useState<SheetRow[]>([]);
   const [baseline, setBaseline] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<SheetRow[][]>([]);
@@ -168,16 +189,27 @@ export default function ClientesLogisticaPage() {
   const [sortKey, setSortKey] = useState<SortKey>(null);
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [importMode, setImportMode] = useState<ImportMode>("append");
+  const [dupPolicy, setDupPolicy] = useState<DupImportPolicy>("skip");
   const [addCount, setAddCount] = useState(5);
   const [newColLabel, setNewColLabel] = useState("");
   const [showColsPanel, setShowColsPanel] = useState(false);
   const [showStats, setShowStats] = useState(true);
   const [onlyIssues, setOnlyIssues] = useState(false);
+  const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
+  const [openFilterKey, setOpenFilterKey] = useState<string | null>(null);
+  const [activeRowLocalId, setActiveRowLocalId] = useState<string | null>(null);
+  const [bulkZone, setBulkZone] = useState("");
+  const [lastSkipped, setLastSkipped] = useState<
+    Array<{ name: string; reason: string; matchedName?: string }>
+  >([]);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [schemaHint, setSchemaHint] = useState("supabase_logistics_customers_sheet.sql");
   const savingRef = useRef(false);
   const rowsRef = useRef<SheetRow[]>([]);
   const visibleColumnsRef = useRef<SheetColumn[]>([]);
+  const workbookIdRef = useRef(workbookId);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const columnsSyncedRef = useRef(false);
 
   const visibleColumns = useMemo(
     () => columns.filter((c) => visibleIds.includes(c.id)),
@@ -186,17 +218,38 @@ export default function ClientesLogisticaPage() {
 
   rowsRef.current = rows;
   visibleColumnsRef.current = visibleColumns;
+  workbookIdRef.current = workbookId;
+
+  const activeWorkbook = useMemo(
+    () => workbooks.find((w) => w.id === workbookId) || workbooks[0] || null,
+    [workbooks, workbookId]
+  );
 
   useEffect(() => {
-    const cfg = loadColumnConfig();
-    setColumns(cfg.columns);
-    setVisibleIds(cfg.visibleIds);
+    if (typeof window === "undefined") return;
+    const saved = window.localStorage.getItem(WORKBOOK_STORAGE_KEY);
+    if (saved) setWorkbookId(saved);
   }, []);
 
   useEffect(() => {
-    if (columns.length === 0) return;
-    saveColumnConfig(columns, visibleIds);
-  }, [columns, visibleIds]);
+    if (typeof window === "undefined" || !workbookId) return;
+    window.localStorage.setItem(WORKBOOK_STORAGE_KEY, workbookId);
+  }, [workbookId]);
+
+  // Persistir columnas del libro activo en BD
+  useEffect(() => {
+    if (!workbookId || schemaMissing || !columnsSyncedRef.current) return;
+    const t = window.setTimeout(() => {
+      void updateCustomerWorkbook(supabase, {
+        id: workbookId,
+        columns,
+        visibleIds,
+      }).catch(() => {
+        /* silencioso: se reintenta en el próximo cambio */
+      });
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, [columns, visibleIds, workbookId, schemaMissing, supabase]);
 
   const dirtyCount = useMemo(
     () => rows.filter((r) => r.dirty && !isRowEmpty(r, visibleColumns)).length,
@@ -231,6 +284,13 @@ export default function ClientesLogisticaPage() {
         return blob.includes(q);
       });
     }
+    Object.entries(columnFilters).forEach(([key, value]) => {
+      const needle = value.trim().toLowerCase();
+      if (!needle) return;
+      const col = columns.find((c) => c.key === key || c.id === key);
+      if (!col) return;
+      list = list.filter((row) => getCellValue(row, col).toLowerCase().includes(needle));
+    });
     if (onlyIssues) {
       const issueIds = new Set(analysis.issues.map((i) => i.localId));
       list = list.filter((r) => issueIds.has(r.localId) || analysis.duplicateLocalIds.has(r.localId));
@@ -246,20 +306,58 @@ export default function ClientesLogisticaPage() {
       });
     }
     return list;
-  }, [rows, query, sortKey, sortDir, onlyIssues, analysis, visibleColumns, columns]);
+  }, [rows, query, sortKey, sortDir, onlyIssues, analysis, visibleColumns, columns, columnFilters]);
 
-  const load = useCallback(async () => {
+  const uniqueValuesByColumn = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    visibleColumns.forEach((col) => {
+      const set = new Set<string>();
+      rows.forEach((row) => {
+        const v = getCellValue(row, col).trim();
+        if (v) set.add(v);
+      });
+      map[col.key] = [...set].sort((a, b) => a.localeCompare(b, "es"));
+    });
+    return map;
+  }, [rows, visibleColumns]);
+
+  const zoneSuggestions = uniqueValuesByColumn.zone || [];
+  const activeFiltersCount = useMemo(
+    () => Object.values(columnFilters).filter((v) => v.trim()).length + (query.trim() ? 1 : 0),
+    [columnFilters, query]
+  );
+
+  const load = useCallback(async (targetWorkbookId?: string) => {
     setLoading(true);
+    columnsSyncedRef.current = false;
     try {
+      const books = await fetchCustomerWorkbooks(supabase);
+      setWorkbooks(books);
+      const preferred =
+        targetWorkbookId ||
+        workbookIdRef.current ||
+        (typeof window !== "undefined"
+          ? window.localStorage.getItem(WORKBOOK_STORAGE_KEY) || ""
+          : "") ||
+        books[0]?.id ||
+        DEFAULT_WORKBOOK_ID;
+      const active = books.find((b) => b.id === preferred) || books[0];
+      if (!active) throw new Error("No hay libros de clientes");
+      setWorkbookId(active.id);
+
+      const { columns: cols, visibleIds: vis } = workbookToColumns(active);
+      setColumns(cols);
+      setVisibleIds(vis);
+
       const customers = await fetchCrmCustomers(supabase, {
         role,
         userId,
         limit: 5000,
+        workbookId: active.id,
       });
       const mapped = customers.map(toSheetRow);
       const next = mapped.length > 0 ? [...mapped, ...blankRows(10)] : blankRows(20);
       const base: Record<string, string> = {};
-      const cols = loadColumnConfig().columns;
       mapped.forEach((row) => {
         base[row.localId] = rowSnapshot(row, cols);
       });
@@ -267,20 +365,25 @@ export default function ClientesLogisticaPage() {
       setRows(next);
       setSelected(new Set());
       setHistory([]);
+      setLastSkipped([]);
       setSchemaMissing(false);
       clearDraft();
+      columnsSyncedRef.current = true;
     } catch (e: unknown) {
       const err = e as { message?: string };
       const msg = err.message || "";
-      if (isLogisticsSchemaMissing(err) || /contact_name|sheet_extra|document_id|customers/i.test(msg)) {
+      if (
+        isLogisticsSchemaMissing(err) ||
+        /contact_name|sheet_extra|document_id|\bzone\b|workbook|customer_workbooks|customers/i.test(
+          msg
+        )
+      ) {
         setSchemaMissing(true);
-        setSchemaHint(
-          /sheet_extra|contact_name/i.test(msg)
-            ? "supabase_logistics_customers_sheet.sql"
-            : "supabase_logistics_crm_field.sql"
-        );
+        setSchemaHint("supabase_logistics_customers_sheet.sql");
         setRows(blankRows(20));
         setBaseline({});
+        setColumns(BUILTIN_COLUMNS);
+        setVisibleIds([...DEFAULT_VISIBLE_KEYS]);
       } else {
         toast.error(friendlyError(e, "No se pudieron cargar clientes"));
       }
@@ -292,6 +395,52 @@ export default function ClientesLogisticaPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function onCreateWorkbook() {
+    const name = newBookName.trim();
+    if (!name) {
+      toast.message("Escribe el nombre del nuevo libro");
+      return;
+    }
+    setCreatingBook(true);
+    try {
+      const created = await createCustomerWorkbook(supabase, {
+        name,
+        description: `Libro creado ${new Date().toLocaleDateString("es-PE")}`,
+        createdBy: userId || null,
+        copyFrom: activeWorkbook,
+      });
+      setNewBookName("");
+      toast.success(`Libro "${created.name}" creado`);
+      await load(created.id);
+    } catch (e: unknown) {
+      toast.error(friendlyError(e, "No se pudo crear el libro"));
+    } finally {
+      setCreatingBook(false);
+    }
+  }
+
+  async function onArchiveWorkbook() {
+    if (!activeWorkbook) return;
+    if (activeWorkbook.id === DEFAULT_WORKBOOK_ID) {
+      toast.message("El libro principal no se puede archivar");
+      return;
+    }
+    if (
+      !window.confirm(
+        `¿Archivar el libro "${activeWorkbook.name}"? Los clientes quedan en BD; el libro deja de listarse.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await archiveCustomerWorkbook(supabase, activeWorkbook.id);
+      toast.success("Libro archivado");
+      await load(DEFAULT_WORKBOOK_ID);
+    } catch (e: unknown) {
+      toast.error(friendlyError(e, "No se pudo archivar"));
+    }
+  }
 
   // Borrador local automático
   useEffect(() => {
@@ -351,10 +500,27 @@ export default function ClientesLogisticaPage() {
         event.preventDefault();
         document.getElementById("clientes-undo-btn")?.click();
       }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
+        const tag = (event.target as HTMLElement | null)?.tagName;
+        if (tag !== "INPUT") return;
+        event.preventDefault();
+        document.getElementById("clientes-fill-down-btn")?.click();
+      }
     }
     window.addEventListener("keydown", onGlobalKey);
     return () => window.removeEventListener("keydown", onGlobalKey);
   }, []);
+
+  useEffect(() => {
+    function onPointerDown(event: MouseEvent) {
+      if (!openFilterKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("[data-col-filter]")) return;
+      setOpenFilterKey(null);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [openFilterKey]);
 
   const updateCell = useCallback(
     (localId: string, column: SheetColumn, value: string) => {
@@ -420,6 +586,7 @@ export default function ClientesLogisticaPage() {
                 contact_name: row.contact_name,
                 phone: row.phone,
                 address: row.address,
+                zone: row.zone,
                 document_id: row.document_id,
                 email: row.email,
                 city: row.city,
@@ -497,6 +664,85 @@ export default function ClientesLogisticaPage() {
     }
   }
 
+  function clearAllFilters() {
+    setQuery("");
+    setColumnFilters({});
+    setOnlyIssues(false);
+    setOpenFilterKey(null);
+  }
+
+  function fillDownFromActive() {
+    const active = activeCellRef.current;
+    if (!active || !canManage || schemaMissing) {
+      toast.message("Haz clic en una celda y usa Rellenar abajo");
+      return;
+    }
+    const column = visibleColumns[active.col];
+    if (!column) return;
+    const source = filteredRows[active.row];
+    if (!source) return;
+    const value = getCellValue(source, column);
+    if (!value.trim()) {
+      toast.message("La celda activa está vacía");
+      return;
+    }
+    const targets = filteredRows.slice(active.row + 1);
+    if (targets.length === 0) {
+      toast.message("No hay filas debajo");
+      return;
+    }
+    const targetIds = new Set(targets.map((r) => r.localId));
+    applyRows((prev) =>
+      prev.map((row) => {
+        if (!targetIds.has(row.localId)) return row;
+        return markDirty(setCellValue(row, column, value) as SheetRow, baseline, visibleColumns);
+      })
+    );
+    toast.success(`Rellenado "${column.label}" en ${targets.length} fila(s)`);
+  }
+
+  function applyZoneToSelected() {
+    const zone = bulkZone.trim();
+    if (!zone) {
+      toast.message("Escribe o elige una zona");
+      return;
+    }
+    if (selected.size === 0) {
+      toast.message("Selecciona filas para asignar zona");
+      return;
+    }
+    const zoneCol = columns.find((c) => c.key === "zone");
+    if (!zoneCol) return;
+    applyRows((prev) =>
+      prev.map((row) => {
+        if (!selected.has(row.localId)) return row;
+        return markDirty(setCellValue(row, zoneCol, zone) as SheetRow, baseline, visibleColumns);
+      })
+    );
+    toast.success(`Zona "${zone}" aplicada a ${selected.size} fila(s)`);
+  }
+
+  async function copySelectedToClipboard() {
+    const source =
+      selected.size > 0
+        ? rows.filter((r) => selected.has(r.localId) && !isRowEmpty(r, visibleColumns))
+        : filteredRows.filter((r) => !isRowEmpty(r, visibleColumns));
+    if (source.length === 0) {
+      toast.message("No hay filas para copiar");
+      return;
+    }
+    const header = visibleColumns.map((c) => c.label).join("\t");
+    const body = source
+      .map((row) => visibleColumns.map((c) => getCellValue(row, c)).join("\t"))
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(`${header}\n${body}`);
+      toast.success(`${source.length} fila(s) copiada(s)`);
+    } catch {
+      toast.error("No se pudo copiar al portapapeles");
+    }
+  }
+
   const saveDirty = useCallback(
     async (options?: { silent?: boolean; source?: "manual" | "auto" }) => {
       const silent = Boolean(options?.silent);
@@ -535,7 +781,7 @@ export default function ClientesLogisticaPage() {
       setSaving(true);
       const pendingSnap = new Map(pending.map((r) => [r.localId, rowSnapshot(r, cols)]));
       try {
-        const saved = await upsertCrmCustomerSheetRows(
+        const { saved, skipped } = await upsertCrmCustomerSheetRows(
           supabase,
           pending.map((r) => ({
             localId: r.localId,
@@ -544,12 +790,14 @@ export default function ClientesLogisticaPage() {
             contact_name: r.contact_name,
             phone: r.phone,
             address: r.address,
+            zone: r.zone,
             document_id: r.document_id,
             email: r.email,
             city: r.city,
             notes: r.notes,
             sheet_extra: r.sheet_extra || {},
-          }))
+          })),
+          { workbookId: workbookIdRef.current, skipDuplicates: true }
         );
 
         const byLocalId = new Map(
@@ -557,23 +805,31 @@ export default function ClientesLogisticaPage() {
             .filter((s) => s.localId)
             .map((s) => [String(s.localId), s.customer] as const)
         );
+        const skippedLocalIds = new Set(
+          skipped.map((s) => s.localId).filter(Boolean) as string[]
+        );
 
         setRows((prev) => {
-          const next = prev.map((row) => {
-            const customer = byLocalId.get(row.localId);
-            if (!customer) return row;
-            const snapAtSave = pendingSnap.get(row.localId);
-            const currentSnap = rowSnapshot(row, cols);
-            // Si el usuario siguió editando durante el guardado, conserva cambios y deja dirty
-            if (snapAtSave && currentSnap !== snapAtSave) {
-              return { ...row, id: customer.id, dirty: true };
-            }
-            return {
-              ...toSheetRow(customer),
-              localId: row.localId, // no cambiar key de React / foco
-              dirty: false,
-            };
-          });
+          const next = prev
+            .filter((row) => {
+              // Quita de la hoja altas duplicadas no guardadas
+              if (skippedLocalIds.has(row.localId) && !row.id) return false;
+              return true;
+            })
+            .map((row) => {
+              const customer = byLocalId.get(row.localId);
+              if (!customer) return row;
+              const snapAtSave = pendingSnap.get(row.localId);
+              const currentSnap = rowSnapshot(row, cols);
+              if (snapAtSave && currentSnap !== snapAtSave) {
+                return { ...row, id: customer.id, dirty: true };
+              }
+              return {
+                ...toSheetRow(customer),
+                localId: row.localId,
+                dirty: false,
+              };
+            });
           const base: Record<string, string> = {};
           next.forEach((row) => {
             if (row.id && !row.dirty) base[row.localId] = rowSnapshot(row, cols);
@@ -582,11 +838,30 @@ export default function ClientesLogisticaPage() {
           return next;
         });
 
+        if (skipped.length > 0) {
+          setLastSkipped(
+            skipped.map((s) => ({
+              name: s.name,
+              reason: s.reason,
+              matchedName: s.matchedName,
+            }))
+          );
+        }
+
         clearDraft();
         setLastSavedAt(Date.now());
         setAutoSaveError(null);
         if (silent) {
-          toast.success(`Guardado automático · ${saved.length}`, { duration: 1600 });
+          toast.success(
+            skipped.length > 0
+              ? `Auto · ${saved.length} guardados · ${skipped.length} duplicados omitidos`
+              : `Guardado automático · ${saved.length}`,
+            { duration: 1800 }
+          );
+        } else if (skipped.length > 0) {
+          toast.warning(
+            `${saved.length} guardado(s). ${skipped.length} duplicado(s) no se subieron.`
+          );
         } else {
           toast.success(`${saved.length} cliente(s) guardado(s)`);
         }
@@ -594,10 +869,13 @@ export default function ClientesLogisticaPage() {
       } catch (e: unknown) {
         const err = e as { message?: string };
         const msg = String(err?.message || "");
-        if (isLogisticsSchemaMissing(err) || /sheet_extra|contact_name|document_id/i.test(msg)) {
+        if (
+          isLogisticsSchemaMissing(err) ||
+          /sheet_extra|contact_name|document_id|\bzone\b|workbook|customer_workbooks/i.test(msg)
+        ) {
           setSchemaMissing(true);
           setSchemaHint("supabase_logistics_customers_sheet.sql");
-          toast.error("Falta ejecutar la migración SQL de clientes (sheet_extra)");
+          toast.error("Falta ejecutar la migración SQL de clientes (libros/zone)");
         } else {
           const friendly = friendlyError(e, "No se pudo guardar");
           setAutoSaveError(friendly);
@@ -671,6 +949,7 @@ export default function ClientesLogisticaPage() {
       contact_name: (r.contact_name || "").trim(),
       phone: (r.phone || "").trim(),
       address: (r.address || "").trim(),
+      zone: (r.zone || "").trim(),
       document_id: (r.document_id || "").trim(),
       email: (r.email || "").trim(),
       city: (r.city || "").trim(),
@@ -697,7 +976,7 @@ export default function ClientesLogisticaPage() {
     }
   }
 
-  function mergeImported(parsed: CustomerSheetFields[]) {
+  function mergeImported(parsed: CustomerSheetFields[], skippedInfo?: typeof lastSkipped) {
     applyRows((prev) => {
       const incoming = parsed.map((item) =>
         markDirty(
@@ -707,6 +986,7 @@ export default function ClientesLogisticaPage() {
             contact_name: item.contact_name || "",
             phone: item.phone || "",
             address: item.address || "",
+            zone: item.zone || "",
             document_id: item.document_id || "",
             email: item.email || "",
             city: item.city || "",
@@ -723,6 +1003,7 @@ export default function ClientesLogisticaPage() {
       }
       return [...prev.filter((r) => !isRowEmpty(r, visibleColumns) || r.id), ...incoming, ...blankRows(8)];
     });
+    if (skippedInfo) setLastSkipped(skippedInfo);
   }
 
   async function onImportFile(event: ChangeEvent<HTMLInputElement>) {
@@ -735,7 +1016,54 @@ export default function ClientesLogisticaPage() {
         toast.message("El archivo no tiene filas");
         return;
       }
-      mergeImported(parsed);
+
+      const existing = rows
+        .filter((r) => !isRowEmpty(r, visibleColumns))
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          contact_name: r.contact_name,
+          phone: r.phone,
+          address: r.address,
+          zone: r.zone,
+          document_id: r.document_id,
+          email: r.email,
+          city: r.city,
+          notes: r.notes,
+          sheet_extra: r.sheet_extra || {},
+        }));
+
+      const { unique, duplicates } = splitUniqueAndDuplicates(parsed, existing);
+      const skippedInfo = duplicates.map((d) => ({
+        name: d.row.name || "Sin nombre",
+        reason: d.message,
+        matchedName: d.matchedName,
+      }));
+
+      if (duplicates.length > 0) {
+        if (dupPolicy === "ask") {
+          const go = window.confirm(
+            `Se detectaron ${duplicates.length} cliente(s) duplicado(s).\n\n` +
+              `Ejemplos:\n${skippedInfo
+                .slice(0, 5)
+                .map((s) => `• ${s.name}: ${s.reason}`)
+                .join("\n")}\n\n` +
+              `Aceptar = subir solo los ${unique.length} nuevos.\nCancelar = no importar nada.`
+          );
+          if (!go) {
+            setLastSkipped(skippedInfo);
+            toast.message("Importación cancelada");
+            return;
+          }
+        }
+        mergeImported(unique, skippedInfo);
+        toast.warning(
+          `${unique.length} nuevo(s) · ${duplicates.length} duplicado(s) omitido(s)`
+        );
+        return;
+      }
+
+      mergeImported(parsed, []);
       toast.success(`${parsed.length} fila(s) importada(s)`);
     } catch (e: unknown) {
       toast.error(friendlyError(e, "No se pudo importar"));
@@ -788,7 +1116,35 @@ export default function ClientesLogisticaPage() {
     }
     const parsed = parseCustomersClipboard(text, columns);
     if (parsed.length === 0) return;
-    mergeImported(parsed);
+    const existing = rows
+      .filter((r) => !isRowEmpty(r, visibleColumns))
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        contact_name: r.contact_name,
+        phone: r.phone,
+        address: r.address,
+        zone: r.zone,
+        document_id: r.document_id,
+        email: r.email,
+        city: r.city,
+        notes: r.notes,
+        sheet_extra: r.sheet_extra || {},
+      }));
+    const { unique, duplicates } = splitUniqueAndDuplicates(parsed, existing);
+    if (duplicates.length > 0) {
+      mergeImported(
+        unique,
+        duplicates.map((d) => ({
+          name: d.row.name || "Sin nombre",
+          reason: d.message,
+          matchedName: d.matchedName,
+        }))
+      );
+      toast.warning(`${unique.length} pegada(s) · ${duplicates.length} duplicado(s) omitido(s)`);
+      return;
+    }
+    mergeImported(parsed, []);
     toast.success(`${parsed.length} fila(s) pegada(s)`);
   }
 
@@ -809,6 +1165,26 @@ export default function ClientesLogisticaPage() {
       }
       return;
     }
+    if (key === "ArrowLeft" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      if (colIndex > 0) focusCell(rowIndex, colIndex - 1);
+      return;
+    }
+    if (key === "ArrowRight" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      if (colIndex + 1 < visibleColumns.length) focusCell(rowIndex, colIndex + 1);
+      return;
+    }
+    if (key === "Home" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      focusCell(rowIndex, 0);
+      return;
+    }
+    if (key === "End" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      focusCell(rowIndex, visibleColumns.length - 1);
+      return;
+    }
     if (key === "Enter" || key === "ArrowDown" || key === "ArrowUp") {
       event.preventDefault();
       const nextRow = key === "ArrowUp" ? rowIndex - 1 : rowIndex + 1;
@@ -824,55 +1200,95 @@ export default function ClientesLogisticaPage() {
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-4" onPaste={onPaste}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-2">
-          <Link
-            href="/admin/logistica"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--admin-muted)] hover:text-[var(--admin-ink)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Centro logístico
-          </Link>
-          <div className="flex items-center gap-2">
-            <UserRound className="h-5 w-5 text-[var(--admin-accent)]" />
-            <h1 className="text-2xl font-semibold text-[var(--admin-ink)]">Clientes</h1>
+      <div className="overflow-hidden rounded-2xl border border-[#9dc3e6]/40 bg-gradient-to-br from-[#deebf7]/40 via-transparent to-transparent p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-2">
+            <Link
+              href="/admin/logistica"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--admin-muted)] hover:text-[var(--admin-ink)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Centro logístico
+            </Link>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#bdd7ee] text-[#1f4e79]">
+                <UserRound className="h-5 w-5" />
+              </span>
+              <div>
+                <h1 className="text-2xl font-semibold tracking-tight text-[var(--admin-ink)]">
+                  Clientes
+                </h1>
+                <p className="text-xs font-medium uppercase tracking-[0.14em] text-[#1f4e79]/80">
+                  Hoja Excel · Logística
+                </p>
+              </div>
+            </div>
+            <p className="max-w-2xl text-sm text-[var(--admin-muted)]">
+              Libros en base de datos, columnas personalizadas persistidas, autoguardado e
+              importación sin repetir clientes (RUC/DNI, celular o mismos datos).
+            </p>
           </div>
-          <p className="max-w-2xl text-sm text-[var(--admin-muted)]">
-            Edita, pega o importa y se guarda solo en la base de datos. Incluye columnas
-            personalizadas, validación RUC/DNI e import/export.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
-            <RefreshCw className="h-4 w-4" /> Actualizar
-          </button>
-          <button type="button" onClick={() => void downloadCustomersTemplate(visibleColumns)} className="inline-flex items-center gap-2 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
-            <FileDown className="h-4 w-4" /> Plantilla
-          </button>
-          <button type="button" onClick={() => void onExport("xlsx")} disabled={exporting} className="inline-flex items-center gap-2 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Excel
-          </button>
-          <button type="button" onClick={() => void onExport("csv")} disabled={exporting} className="inline-flex items-center gap-2 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
-            CSV
-          </button>
-          {canManage && !schemaMissing && (
-            <>
-              <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-2 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
-                <Upload className="h-4 w-4" /> Importar
-              </button>
-              <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.txt" className="hidden" onChange={(e) => void onImportFile(e)} />
-              <button
-                id="clientes-save-btn"
-                type="button"
-                onClick={() => void saveDirty({ silent: false, source: "manual" })}
-                disabled={saving || dirtyCount === 0}
-                className="inline-flex items-center gap-2 rounded-lg bg-[var(--admin-accent)] px-3 py-2 text-sm font-semibold text-black disabled:opacity-60"
-              >
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                {saving ? "Guardando…" : dirtyCount > 0 ? `Guardar ahora (${dirtyCount})` : "Al día"}
-              </button>
-            </>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#9dc3e6] bg-white/80 px-3 py-2 text-sm text-[#1f4e79]"
+            >
+              <RefreshCw className="h-4 w-4" /> Actualizar
+            </button>
+            <button
+              type="button"
+              onClick={() => void downloadCustomersTemplate(visibleColumns)}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#9dc3e6] bg-white/80 px-3 py-2 text-sm text-[#1f4e79]"
+            >
+              <FileDown className="h-4 w-4" /> Plantilla
+            </button>
+            <button
+              type="button"
+              onClick={() => void onExport("xlsx")}
+              disabled={exporting}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#9dc3e6] bg-white/80 px-3 py-2 text-sm text-[#1f4e79]"
+            >
+              {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{" "}
+              Excel
+            </button>
+            <button
+              type="button"
+              onClick={() => void onExport("csv")}
+              disabled={exporting}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#9dc3e6] bg-white/80 px-3 py-2 text-sm text-[#1f4e79]"
+            >
+              CSV
+            </button>
+            {canManage && !schemaMissing && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#9dc3e6] bg-white/80 px-3 py-2 text-sm text-[#1f4e79]"
+                >
+                  <Upload className="h-4 w-4" /> Importar
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.txt"
+                  className="hidden"
+                  onChange={(e) => void onImportFile(e)}
+                />
+                <button
+                  id="clientes-save-btn"
+                  type="button"
+                  onClick={() => void saveDirty({ silent: false, source: "manual" })}
+                  disabled={saving || dirtyCount === 0}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#1f4e79] px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                  {saving ? "Guardando…" : dirtyCount > 0 ? `Guardar ahora (${dirtyCount})` : "Al día"}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -882,24 +1298,169 @@ export default function ClientesLogisticaPage() {
           <p className="mt-2">
             Ejecuta en Supabase: <code className="rounded bg-black/30 px-1.5 py-0.5">{schemaHint}</code>
           </p>
+          <p className="mt-2 text-amber-100/80">
+            Incluye libros (`customer_workbooks`), columna `zone` y `workbook_id` en clientes.
+          </p>
+        </div>
+      )}
+
+      {!schemaMissing && (
+        <div className="flex flex-wrap items-end gap-2 rounded-xl border border-[#9dc3e6]/60 bg-[var(--admin-panel)] p-3">
+          <label className="space-y-1 text-xs text-[var(--admin-muted)]">
+            Libro activo
+            <select
+              value={workbookId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                if (nextId === workbookId) return;
+                if (dirtyCount > 0) {
+                  const go = window.confirm(
+                    "Hay cambios pendientes. ¿Guardar y cambiar de libro?"
+                  );
+                  if (!go) return;
+                  void saveDirty({ silent: false, source: "manual" }).then(() => load(nextId));
+                  return;
+                }
+                void load(nextId);
+              }}
+              className="block min-w-[220px] rounded-lg border border-[#9dc3e6] bg-[var(--admin-input)] px-3 py-2 text-sm text-[var(--admin-ink)] outline-none"
+            >
+              {workbooks.map((book) => (
+                <option key={book.id} value={book.id}>
+                  {book.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {canManage && (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={newBookName}
+                  onChange={(e) => setNewBookName(e.target.value)}
+                  placeholder="Nombre del nuevo libro…"
+                  className="min-w-[200px] rounded-lg border border-[#9dc3e6] bg-[var(--admin-input)] px-3 py-2 text-sm outline-none focus:border-[#2f5496]"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void onCreateWorkbook();
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={creatingBook}
+                  onClick={() => void onCreateWorkbook()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1f4e79] px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {creatingBook ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <BookPlus className="h-4 w-4" />
+                  )}
+                  Crear libro
+                </button>
+              </div>
+              {activeWorkbook && activeWorkbook.id !== DEFAULT_WORKBOOK_ID && (
+                <button
+                  type="button"
+                  onClick={() => void onArchiveWorkbook()}
+                  className="rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm text-[var(--admin-muted)]"
+                >
+                  Archivar libro
+                </button>
+              )}
+            </>
+          )}
+          <p className="w-full text-xs text-[var(--admin-muted)]">
+            Cada libro guarda en BD sus columnas personalizadas y sus clientes. No se repiten
+            RUC/DNI, celular ni mismos datos al importar o guardar.
+          </p>
+        </div>
+      )}
+
+      {lastSkipped.length > 0 && (
+        <div className="rounded-xl border border-orange-400/40 bg-orange-500/10 p-3 text-sm text-orange-50">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold">
+              {lastSkipped.length} cliente(s) duplicado(s) omitido(s)
+            </p>
+            <button
+              type="button"
+              className="text-xs underline"
+              onClick={() => setLastSkipped([])}
+            >
+              Ocultar
+            </button>
+          </div>
+          <ul className="max-h-36 space-y-1 overflow-auto text-xs text-orange-50/90">
+            {lastSkipped.slice(0, 30).map((item, idx) => (
+              <li key={`${item.name}-${idx}`}>
+                <span className="font-medium">{item.name}</span> — {item.reason}
+                {item.matchedName ? ` (coincide con ${item.matchedName})` : ""}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
       {showStats && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
-          {[
-            ["Con datos", analysis.totalFilled],
-            ["Con RUC", analysis.withRuc],
-            ["Con DNI", analysis.withDni],
-            ["Sin documento", analysis.missingDoc],
-            ["Duplicados", analysis.duplicateCount],
-            ["Errores", analysis.errorCount],
-          ].map(([label, value]) => (
-            <div key={String(label)} className="rounded-xl border border-[var(--admin-line)] bg-[var(--admin-panel)] px-3 py-2">
-              <div className="text-[11px] uppercase tracking-wide text-[var(--admin-muted)]">{label}</div>
-              <div className="text-xl font-semibold text-[var(--admin-ink)]">{value}</div>
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+            {[
+              ["Con datos", analysis.totalFilled],
+              ["Con RUC", analysis.withRuc],
+              ["Con DNI", analysis.withDni],
+              ["Sin documento", analysis.missingDoc],
+              ["Sin zona", analysis.missingZone],
+              ["Duplicados", analysis.duplicateCount],
+              ["Errores", analysis.errorCount],
+            ].map(([label, value]) => (
+              <div
+                key={String(label)}
+                className="rounded-xl border border-[var(--admin-line)] bg-[var(--admin-panel)] px-3 py-2"
+              >
+                <div className="text-[11px] uppercase tracking-wide text-[var(--admin-muted)]">
+                  {label}
+                </div>
+                <div className="text-xl font-semibold text-[var(--admin-ink)]">{value}</div>
+              </div>
+            ))}
+          </div>
+          {analysis.topZones.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--admin-muted)]">
+                Zonas
+              </span>
+              {analysis.topZones.map((z) => (
+                <button
+                  key={z.zone}
+                  type="button"
+                  onClick={() =>
+                    setColumnFilters((prev) => ({
+                      ...prev,
+                      zone: z.zone === "Sin zona" ? "" : z.zone,
+                    }))
+                  }
+                  className="rounded-full border border-[#9dc3e6] bg-[#deebf7] px-2.5 py-1 text-xs font-medium text-[#1f4e79] hover:bg-[#bdd7ee]"
+                >
+                  {z.zone} · {z.count}
+                </button>
+              ))}
+              {columnFilters.zone && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setColumnFilters((prev) => {
+                      const next = { ...prev };
+                      delete next.zone;
+                      return next;
+                    })
+                  }
+                  className="text-xs text-[var(--admin-muted)] underline"
+                >
+                  Limpiar filtro zona
+                </button>
+              )}
             </div>
-          ))}
+          )}
         </div>
       )}
 
@@ -913,12 +1474,12 @@ export default function ClientesLogisticaPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--admin-line)] bg-[var(--admin-panel)] p-3">
-        <div className="relative min-w-[200px] flex-1 max-w-sm">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#9dc3e6]/60 bg-[var(--admin-panel)] p-3">
+        <div className="relative min-w-[200px] max-w-sm flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--admin-faint)]" />
           <input
-            className="w-full rounded-lg border border-[var(--admin-line)] bg-[var(--admin-input)] py-2 pl-9 pr-3 text-sm"
-            placeholder="Buscar…"
+            className="w-full rounded-lg border border-[#9dc3e6] bg-[var(--admin-input)] py-2 pl-9 pr-3 text-sm outline-none focus:border-[#2f5496]"
+            placeholder="Buscar en toda la hoja…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -926,7 +1487,7 @@ export default function ClientesLogisticaPage() {
 
         {canManage && !schemaMissing && (
           <>
-            <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--admin-line)] px-2 py-1">
+            <div className="inline-flex items-center gap-1 rounded-lg border border-[#9dc3e6] px-2 py-1">
               <input
                 type="number"
                 min={1}
@@ -939,29 +1500,66 @@ export default function ClientesLogisticaPage() {
                 <Plus className="h-4 w-4" /> Filas
               </button>
             </div>
-            <button type="button" onClick={insertBelowSelected} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
+            <button type="button" onClick={insertBelowSelected} className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm">
               <Rows3 className="h-4 w-4" /> Insertar
             </button>
-            <button type="button" onClick={duplicateSelected} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
+            <button type="button" onClick={duplicateSelected} className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm">
               <Copy className="h-4 w-4" /> Duplicar
             </button>
-            <button type="button" onClick={() => void removeSelected()} disabled={selected.size === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm disabled:opacity-50">
+            <button
+              id="clientes-fill-down-btn"
+              type="button"
+              onClick={fillDownFromActive}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm"
+              title="Ctrl+D · rellena la columna hacia abajo desde la celda activa"
+            >
+              <Paintbrush className="h-4 w-4" /> Rellenar
+            </button>
+            <button type="button" onClick={() => void removeSelected()} disabled={selected.size === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm disabled:opacity-50">
               <Trash2 className="h-4 w-4" /> Quitar ({selected.size})
             </button>
-            <button id="clientes-undo-btn" type="button" onClick={undo} disabled={history.length === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm disabled:opacity-50">
+            <button id="clientes-undo-btn" type="button" onClick={undo} disabled={history.length === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm disabled:opacity-50">
               <Undo2 className="h-4 w-4" /> Deshacer
             </button>
+            <div className="inline-flex items-center gap-1 rounded-lg border border-[#9dc3e6] bg-[#deebf7]/50 px-2 py-1">
+              <input
+                list="clientes-zonas-list"
+                value={bulkZone}
+                onChange={(e) => setBulkZone(e.target.value)}
+                placeholder="Zona…"
+                className="w-28 bg-transparent px-1 py-1 text-sm outline-none"
+              />
+              <button
+                type="button"
+                onClick={applyZoneToSelected}
+                className="rounded bg-[#1f4e79] px-2 py-1 text-xs font-semibold text-white"
+              >
+                Asignar
+              </button>
+            </div>
           </>
         )}
 
-        <button type="button" onClick={() => setShowColsPanel((v) => !v)} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
+        <button type="button" onClick={() => void copySelectedToClipboard()} className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm">
+          <Copy className="h-4 w-4" /> Copiar
+        </button>
+        <button type="button" onClick={() => setShowColsPanel((v) => !v)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm">
           <Columns3 className="h-4 w-4" /> Columnas
         </button>
-        <button type="button" onClick={() => setShowStats((v) => !v)} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
+        <button type="button" onClick={() => setShowStats((v) => !v)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm">
           <FileSpreadsheet className="h-4 w-4" /> Resumen
         </button>
+        {activeFiltersCount > 0 && (
+          <button
+            type="button"
+            onClick={clearAllFilters}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-50"
+          >
+            <FilterX className="h-4 w-4" /> Limpiar filtros ({activeFiltersCount})
+          </button>
+        )}
 
-        <label className="inline-flex items-center gap-2 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-xs text-[var(--admin-muted)]">
+        <label className="inline-flex items-center gap-2 rounded-lg border border-[#9dc3e6] px-3 py-2 text-xs text-[var(--admin-muted)]">
           <input
             type="checkbox"
             checked={autoSaveEnabled}
@@ -970,7 +1568,7 @@ export default function ClientesLogisticaPage() {
           Autoguardado
         </label>
 
-        <label className="inline-flex items-center gap-2 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-xs text-[var(--admin-muted)]">
+        <label className="inline-flex items-center gap-2 rounded-lg border border-[#9dc3e6] px-3 py-2 text-xs text-[var(--admin-muted)]">
           Importar
           <select value={importMode} onChange={(e) => setImportMode(e.target.value as ImportMode)} className="bg-transparent text-sm text-[var(--admin-ink)] outline-none">
             <option value="append">Agregar</option>
@@ -978,7 +1576,19 @@ export default function ClientesLogisticaPage() {
           </select>
         </label>
 
-        <div className="rounded-lg border border-[var(--admin-line)] px-3 py-2 text-xs text-[var(--admin-muted)]">
+        <label className="inline-flex items-center gap-2 rounded-lg border border-[#9dc3e6] px-3 py-2 text-xs text-[var(--admin-muted)]">
+          Duplicados
+          <select
+            value={dupPolicy}
+            onChange={(e) => setDupPolicy(e.target.value as DupImportPolicy)}
+            className="bg-transparent text-sm text-[var(--admin-ink)] outline-none"
+          >
+            <option value="skip">Omitir automáticamente</option>
+            <option value="ask">Preguntar al importar</option>
+          </select>
+        </label>
+
+        <div className="rounded-lg border border-[#9dc3e6] bg-[#deebf7]/40 px-3 py-2 text-xs text-[#1f4e79]">
           {saving
             ? "Guardando en la base de datos…"
             : dirtyCount > 0
@@ -992,11 +1602,17 @@ export default function ClientesLogisticaPage() {
         </div>
 
         {selected.size > 0 && (
-          <button type="button" onClick={() => void onExport("xlsx", true)} className="rounded-lg border border-[var(--admin-line)] px-3 py-2 text-sm">
+          <button type="button" onClick={() => void onExport("xlsx", true)} className="rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm">
             Exportar selección
           </button>
         )}
       </div>
+
+      <datalist id="clientes-zonas-list">
+        {zoneSuggestions.map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
 
       {showColsPanel && (
         <div className="space-y-3 rounded-xl border border-[var(--admin-line)] bg-[var(--admin-panel)] p-4">
@@ -1023,7 +1639,7 @@ export default function ClientesLogisticaPage() {
             <input
               value={newColLabel}
               onChange={(e) => setNewColLabel(e.target.value)}
-              placeholder="Nueva columna (ej. ZONA, CONDICIÓN, CRÉDITO)"
+              placeholder="Nueva columna (ej. CONDICIÓN, CRÉDITO, GIRO)"
               className="min-w-[260px] flex-1 rounded-lg border border-[var(--admin-line)] bg-[var(--admin-input)] px-3 py-2 text-sm"
               onKeyDown={(e) => {
                 if (e.key === "Enter") addCustomColumn();
@@ -1045,19 +1661,29 @@ export default function ClientesLogisticaPage() {
           <Loader2 className="h-4 w-4 animate-spin" /> Cargando hoja…
         </div>
       ) : (
-        <div className="overflow-auto rounded-xl border border-[#8fa0b3] shadow-sm">
+        <div
+          ref={sheetRef}
+          className="overflow-auto rounded-md border border-[#9dc3e6] bg-white shadow-[0_8px_24px_rgba(31,78,121,0.12)]"
+        >
           <table className="w-full min-w-[1100px] border-collapse text-sm">
             <thead>
               <tr>
-                <th colSpan={visibleColumns.length + 3} className="bg-[#2f5496] px-3 py-3 text-center text-sm font-bold tracking-wide text-white">
+                <th
+                  colSpan={visibleColumns.length + 3}
+                  className="border-b border-[#9dc3e6] bg-white px-3 py-5 text-center text-[30px] font-black tracking-[0.06em] text-[#1f4e79]"
+                  style={{ fontFamily: "Arial Black, Arial, Helvetica, sans-serif" }}
+                >
                   CLIENTES
                 </th>
               </tr>
               <tr>
-                <th className="sticky top-0 z-10 w-10 border border-[#8fa0b3] bg-[#44546a] px-1 py-2 text-center">
+                <th className="sticky top-0 z-20 w-10 border border-[#9dc3e6] bg-[#bdd7ee] px-1 py-2 text-center">
                   <input
                     type="checkbox"
-                    checked={filteredRows.length > 0 && filteredRows.every((r) => selected.has(r.localId))}
+                    checked={
+                      filteredRows.length > 0 &&
+                      filteredRows.every((r) => selected.has(r.localId))
+                    }
                     onChange={() => {
                       const ids = filteredRows.map((r) => r.localId);
                       setSelected((prev) => {
@@ -1067,16 +1693,100 @@ export default function ClientesLogisticaPage() {
                     }}
                   />
                 </th>
-                <th className="sticky top-0 z-10 w-12 border border-[#8fa0b3] bg-[#44546a] px-2 py-2 text-center text-[11px] font-bold text-white">#</th>
-                {visibleColumns.map((field) => (
-                  <th key={field.id} className={`sticky top-0 z-10 border border-[#8fa0b3] bg-[#44546a] px-2 py-2 text-center text-[11px] font-bold text-white ${field.width}`}>
-                    <button type="button" onClick={() => toggleSort(field.key)} className="inline-flex items-center gap-1">
-                      {field.label}
-                      {sortKey === field.key ? (sortDir === "asc" ? <ArrowUpAZ className="h-3.5 w-3.5" /> : <ArrowDownAZ className="h-3.5 w-3.5" />) : null}
-                    </button>
-                  </th>
-                ))}
-                <th className="sticky top-0 z-10 w-14 border border-[#8fa0b3] bg-[#44546a] px-2 py-2 text-center text-[11px] font-bold text-white">—</th>
+                <th className="sticky top-0 z-20 w-12 border border-[#9dc3e6] bg-[#bdd7ee] px-2 py-2 text-center text-[11px] font-bold text-[#1f4e79]">
+                  #
+                </th>
+                {visibleColumns.map((field) => {
+                  const activeFilter = Boolean(columnFilters[field.key]?.trim());
+                  return (
+                    <th
+                      key={field.id}
+                      data-col-filter
+                      className={`sticky top-0 z-20 border border-[#9dc3e6] bg-[#bdd7ee] px-1 py-2 text-center text-[11px] font-bold uppercase tracking-wide text-[#1f4e79] ${field.width}`}
+                    >
+                      <div className="relative flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort(field.key)}
+                          className="inline-flex items-center gap-1 px-1"
+                          title="Ordenar"
+                        >
+                          {field.label}
+                          {sortKey === field.key ? (
+                            sortDir === "asc" ? (
+                              <ArrowUpAZ className="h-3.5 w-3.5" />
+                            ) : (
+                              <ArrowDownAZ className="h-3.5 w-3.5" />
+                            )
+                          ) : null}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenFilterKey((k) => (k === field.key ? null : field.key))
+                          }
+                          className={`rounded px-1 text-[10px] ${
+                            activeFilter ? "bg-[#2f5496] text-white" : "text-[#2f5496]"
+                          }`}
+                          title="Filtrar columna"
+                        >
+                          ▾
+                        </button>
+                        {openFilterKey === field.key && (
+                          <div
+                            data-col-filter
+                            className="absolute left-1/2 top-full z-30 mt-1 w-56 -translate-x-1/2 rounded-lg border border-[#9dc3e6] bg-white p-2 text-left shadow-lg"
+                          >
+                            <input
+                              autoFocus
+                              value={columnFilters[field.key] || ""}
+                              onChange={(e) =>
+                                setColumnFilters((prev) => ({
+                                  ...prev,
+                                  [field.key]: e.target.value,
+                                }))
+                              }
+                              placeholder="Filtrar…"
+                              className="mb-2 w-full rounded border border-[#9dc3e6] px-2 py-1.5 text-xs text-[#1f2937] outline-none focus:border-[#2f5496]"
+                            />
+                            <div className="max-h-40 overflow-auto">
+                              {(uniqueValuesByColumn[field.key] || []).slice(0, 40).map((value) => (
+                                <button
+                                  key={value}
+                                  type="button"
+                                  onClick={() => {
+                                    setColumnFilters((prev) => ({ ...prev, [field.key]: value }));
+                                    setOpenFilterKey(null);
+                                  }}
+                                  className="block w-full truncate rounded px-2 py-1 text-left text-xs text-[#1f2937] hover:bg-[#deebf7]"
+                                >
+                                  {value}
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setColumnFilters((prev) => {
+                                  const next = { ...prev };
+                                  delete next[field.key];
+                                  return next;
+                                });
+                                setOpenFilterKey(null);
+                              }}
+                              className="mt-2 w-full rounded bg-[#deebf7] px-2 py-1 text-xs font-medium text-[#1f4e79]"
+                            >
+                              Quitar filtro
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </th>
+                  );
+                })}
+                <th className="sticky top-0 z-20 w-14 border border-[#9dc3e6] bg-[#bdd7ee] px-2 py-2 text-center text-[11px] font-bold text-[#1f4e79]">
+                  —
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -1084,6 +1794,12 @@ export default function ClientesLogisticaPage() {
                 const banded = rowIndex % 2 === 1;
                 const doc = validatePeruDocument(row.document_id);
                 const isDup = analysis.duplicateLocalIds.has(row.localId);
+                const isActive = activeRowLocalId === row.localId;
+                const cellBg = isActive
+                  ? "bg-[#fff2cc]"
+                  : banded
+                    ? "bg-[#deebf7]"
+                    : "bg-white";
                 return (
                   <tr
                     key={row.localId}
@@ -1097,7 +1813,7 @@ export default function ClientesLogisticaPage() {
                             : undefined
                     }
                   >
-                    <td className={`border border-[#8fa0b3] px-1 text-center ${banded ? "bg-[#d6dce4]" : "bg-white"}`}>
+                    <td className={`border border-[#9dc3e6] px-1 text-center ${cellBg}`}>
                       <input
                         type="checkbox"
                         checked={selected.has(row.localId)}
@@ -1111,25 +1827,38 @@ export default function ClientesLogisticaPage() {
                         }
                       />
                     </td>
-                    <td className={`border border-[#8fa0b3] px-2 text-center text-xs tabular-nums text-[#4b5563] ${banded ? "bg-[#d6dce4]" : "bg-white"}`}>
+                    <td
+                      className={`border border-[#9dc3e6] px-2 text-center text-xs tabular-nums text-[#4b5563] ${cellBg}`}
+                    >
                       {rowIndex + 1}
                       {row.dirty ? "*" : ""}
                     </td>
                     {visibleColumns.map((field, colIndex) => (
-                      <td key={field.id} className={`border border-[#8fa0b3] p-0 ${banded ? "bg-[#d6dce4]" : "bg-white"}`}>
+                      <td key={field.id} className={`border border-[#9dc3e6] p-0 ${cellBg}`}>
                         <input
                           data-cell={`${rowIndex}-${colIndex}`}
+                          list={field.key === "zone" ? "clientes-zonas-list" : undefined}
                           value={getCellValue(row, field)}
                           disabled={!canManage || schemaMissing}
                           onFocus={() => {
                             activeCellRef.current = { row: rowIndex, col: colIndex };
+                            setActiveRowLocalId(row.localId);
+                            setOpenFilterKey(null);
                           }}
                           onChange={(e) => updateCell(row.localId, field, e.target.value)}
                           onKeyDown={(e) => onKeyDown(e, rowIndex, colIndex)}
-                          className={`h-9 w-full bg-transparent px-2 text-[13px] text-[#1f2937] outline-none focus:bg-[#fff8e7] ${
-                            field.key === "phone" || field.key === "document_id" ? "text-center" : "text-left"
+                          className={`h-9 w-full bg-transparent px-2 text-[13px] text-[#1f2937] outline-none focus:bg-[#ffe699] ${
+                            field.key === "phone" || field.key === "document_id"
+                              ? "text-center tabular-nums"
+                              : "text-left"
                           }`}
-                          placeholder="…"
+                          placeholder={
+                            field.key === "zone"
+                              ? "Ej. Hambo"
+                              : field.key === "name"
+                                ? "Ej. Invertel Peru"
+                                : "…"
+                          }
                           title={
                             field.key === "document_id" && !doc.ok
                               ? doc.message
@@ -1140,7 +1869,7 @@ export default function ClientesLogisticaPage() {
                         />
                       </td>
                     ))}
-                    <td className={`border border-[#8fa0b3] px-1 text-center ${banded ? "bg-[#d6dce4]" : "bg-white"}`}>
+                    <td className={`border border-[#9dc3e6] px-1 text-center ${cellBg}`}>
                       {canManage && !schemaMissing && (
                         <button
                           type="button"
@@ -1157,17 +1886,29 @@ export default function ClientesLogisticaPage() {
               })}
             </tbody>
           </table>
+          <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-[#9dc3e6] bg-[#1f4e79] px-3 py-2 text-xs text-white">
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <span>
+                Listas: {filteredRows.filter((r) => !isRowEmpty(r, visibleColumns)).length} /{" "}
+                {analysis.totalFilled}
+              </span>
+              <span>Seleccionadas: {selected.size}</span>
+              <span>Pendientes: {dirtyCount}</span>
+              {activeFiltersCount > 0 && <span>Filtros activos: {activeFiltersCount}</span>}
+            </div>
+            <div className="flex flex-wrap gap-x-3 text-white/80">
+              <span>▾ filtro · clic = orden</span>
+              <span>Ctrl+S guardar · Ctrl+D rellenar · Ctrl+V pegar</span>
+            </div>
+          </div>
         </div>
       )}
 
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--admin-muted)]">
-        <span>Rojo = RUC/DNI inválido · Naranja = posible duplicado · * = pendiente de autoguardado</span>
-        <span>Autoguardado activo · Ctrl+S fuerza guardado · Ctrl+V pega</span>
-        {analysis.topCities.length > 0 && (
-          <span>
-            Ciudades: {analysis.topCities.map((c) => `${c.city} (${c.count})`).join(", ")}
-          </span>
-        )}
+        <span>
+          Columnas Excel: Establecimiento · Cliente · Celular · Dirección · Zona · RUC/DNI
+        </span>
+        <span>Autocompletado de zonas · Asignar zona a selección · Rellenar hacia abajo</span>
       </div>
     </div>
   );
