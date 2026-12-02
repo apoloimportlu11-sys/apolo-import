@@ -967,7 +967,7 @@ export default function CodigosBarrasPage() {
               ) : (
                 <p className="rounded-xl border border-[var(--admin-line)] bg-[var(--admin-subtle)] px-3 py-2 text-[11px] text-[var(--admin-muted)]">
                   {symbology === "qr"
-                    ? "QR dual: el cliente abre el catálogo; en admin se identifica el producto y se descuenta stock. + marca apolo / overts / valtrom."
+                    ? "QR dual: el cliente abre la ficha del producto; en admin se descuenta stock. + marca apolo / overts / valtrom."
                     : "Code128 interno (solo admin). Layout + marca apolo / overts / valtrom."}
                 </p>
               )}
@@ -995,7 +995,7 @@ export default function CodigosBarrasPage() {
               </p>
             )}
             <p className="mt-3 text-[11px] leading-relaxed text-[var(--admin-faint)]">
-              QR = catálogo con id oculto (cliente → /productos; admin → inventario). Preferido: imprimir directo; si falla, PNG 100% o BLE.
+              QR = URL del producto (cliente → ficha; admin → inventario). Preferido: imprimir directo; si falla, PNG 100% o BLE.
             </p>
           </div>
 

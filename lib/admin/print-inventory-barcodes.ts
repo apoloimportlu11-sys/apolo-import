@@ -25,14 +25,14 @@ export function getBarcodeSiteUrl(): string {
 }
 
 /**
- * URL del QR (cliente → catálogo; admin lee `bc` para identificar el producto).
- * No usa `/productos/{id}` para no abrir la ficha de detalle en el celular.
+ * URL pública del producto (cliente → ficha; admin la resuelve para inventario).
+ * Preferimos `id` estable para que el admin siempre lo encuentre.
  */
 export function productPublicUrl(item: InventoryBarcodeItem): string {
   const pathId = String(item.id || item.slug || "")
     .trim()
     .replace(/^\/+/, "");
-  return `${getBarcodeSiteUrl()}/productos?bc=${encodeURIComponent(pathId)}`;
+  return `${getBarcodeSiteUrl()}/productos/${encodeURIComponent(pathId)}`;
 }
 
 /** Contenido del símbolo: QR → URL web; Code128 → código interno corto. */
@@ -303,8 +303,8 @@ function matchItemByRef(
 
 /**
  * Busca producto por QR/código.
- * - Cliente: el QR abre el catálogo `/productos?bc={id}`
- * - Admin: lee `bc` (o rutas/códigos viejos) y muestra el producto + stock
+ * - Cliente: el QR es la URL `/productos/{id}`
+ * - Admin: esa misma URL (o `?bc=` / códigos internos viejos) identifica el producto
  */
 export function findProductByBarcode(
   items: InventoryBarcodeItem[],
