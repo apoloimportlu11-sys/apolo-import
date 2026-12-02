@@ -4,7 +4,7 @@ import {
   getBrandMarkDef,
   type BrandMarkKey,
 } from "@/lib/admin/barcode-brand-marks";
-import { drawQrToCanvas, qrSvg } from "@/lib/admin/label-qr";
+import { drawQrToCanvas, qrDataUrl, qrSvg } from "@/lib/admin/label-qr";
 import {
   matchOfficialBrand,
   OFFICIAL_BRAND_LOGOS,
@@ -1104,6 +1104,196 @@ function wrapCanvasText(
   }
   lines.push(current);
   return lines.slice(0, maxLines);
+}
+
+/** Carga un logo (ruta pública) como data URL para embeber en el PDF. */
+async function fetchImageDataUrl(url: string): Promise<string | null> {
+  try {
+    const absolute = url.startsWith("http")
+      ? url
+      : `${window.location.origin}${url.startsWith("/") ? "" : "/"}${url}`;
+    const res = await fetch(absolute);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("No se pudo leer la imagen"));
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * PDF de etiquetas 40×20 mm: QR izquierda + logo en placa negra derecha
+ * (mismo diseño que BIENEX). Debajo de cada sticker va el nombre del producto.
+ */
+export async function downloadBarcodeLabelsPdf(
+  items: InventoryBarcodeItem[],
+  options: BarcodePrintOptions = {}
+): Promise<{ ok: boolean; count: number; filename?: string; error?: string }> {
+  if (typeof window === "undefined") {
+    return { ok: false, count: 0, error: "Solo disponible en el navegador." };
+  }
+
+  const printable = sortInventory(items.filter((p) => (p.slug || p.id || "").trim()));
+  if (!printable.length) {
+    return { ok: false, count: 0, error: "No hay productos para generar el PDF." };
+  }
+  if (printable.length > 500) {
+    return {
+      ok: false,
+      count: printable.length,
+      error: "Máximo 500 productos por PDF. Filtra por marca o selección.",
+    };
+  }
+
+  try {
+    const { jsPDF } = await import("jspdf");
+    const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+
+    // Sticker real 40×20 + franja de nombre debajo (para identificar al cortar).
+    const labelW = 40;
+    const labelH = 20;
+    const nameBand = 7;
+    const cellW = labelW;
+    const cellH = labelH + nameBand;
+    const marginX = 10;
+    const marginY = 14;
+    const gapX = 5;
+    const gapY = 4;
+    const cols = Math.max(1, Math.floor((pageW - marginX * 2 + gapX) / (cellW + gapX)));
+    const rows = Math.max(1, Math.floor((pageH - marginY * 2 + gapY) / (cellH + gapY)));
+    const perPage = cols * rows;
+    const symbology: BarcodeSymbology = options.symbology ?? "qr";
+    const showBrand = options.showBrandMark !== false;
+
+    const logoCache = new Map<string, string | null>();
+    async function logoForItem(item: InventoryBarcodeItem): Promise<string | null> {
+      const brand = resolveBrandMark(item, options.theme ?? "auto");
+      const key = brand.key;
+      if (logoCache.has(key)) return logoCache.get(key) ?? null;
+      const url = brandLogoUrl(key);
+      const data = await fetchImageDataUrl(url.split("?")[0]);
+      logoCache.set(key, data);
+      return data;
+    }
+
+    const drawHeader = (pageIndex: number) => {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(30, 30, 30);
+      doc.text(`Apolo Import · Etiquetas QR 40×20 (${printable.length})`, marginX, 9);
+      doc.setFontSize(7);
+      doc.setTextColor(120, 120, 120);
+      doc.text(
+        pageIndex === 0 ? new Date().toLocaleString("es-PE") : `pág. ${pageIndex + 1}`,
+        pageW - marginX,
+        9,
+        { align: "right" }
+      );
+    };
+
+    drawHeader(0);
+
+    for (let i = 0; i < printable.length; i++) {
+      if (i > 0 && i % perPage === 0) {
+        doc.addPage();
+        drawHeader(Math.floor(i / perPage));
+      }
+
+      const item = printable[i];
+      const slot = i % perPage;
+      const col = slot % cols;
+      const row = Math.floor(slot / cols);
+      const x = marginX + col * (cellW + gapX);
+      const y = marginY + row * (cellH + gapY);
+
+      // Fondo blanco + guía de corte
+      doc.setDrawColor(210, 210, 210);
+      doc.setLineWidth(0.2);
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(x, y, labelW, labelH, 0.8, 0.8, "FD");
+
+      const pad = 1.4;
+      const qrSize = labelH - pad * 2;
+      const payload = barcodePayload(item, symbology);
+      const qrUrl = await qrDataUrl(payload, { size: 320, margin: 1 });
+      doc.addImage(qrUrl, "PNG", x + pad, y + pad, qrSize, qrSize);
+
+      if (showBrand) {
+        const plateX = x + pad + qrSize + 1.2;
+        const plateW = labelW - (plateX - x) - pad;
+        const plateH = labelH - pad * 2;
+        doc.setFillColor(0, 0, 0);
+        doc.roundedRect(plateX, y + pad, plateW, plateH, 1.4, 1.4, "F");
+
+        const logo = await logoForItem(item);
+        if (logo) {
+          const inset = 1.1;
+          const format = logo.includes("image/jpeg") || logo.includes(".jpg") ? "JPEG" : "PNG";
+          doc.addImage(
+            logo,
+            format,
+            plateX + inset,
+            y + pad + inset,
+            plateW - inset * 2,
+            plateH - inset * 2
+          );
+        } else {
+          const brand = resolveBrandMark(item, options.theme ?? "auto");
+          doc.setTextColor(255, 255, 255);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(7);
+          doc.text(brand.mark || brand.label, plateX + plateW / 2, y + pad + plateH / 2, {
+            align: "center",
+            baseline: "middle",
+          });
+        }
+      }
+
+      // Nombre debajo (fuera del sticker, para identificar en el PDF)
+      const name = String(item.name || "Sin nombre").trim();
+      const meta = [item.brand, item.presentation].filter(Boolean).join(" · ");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.5);
+      doc.setTextColor(25, 25, 25);
+      const nameLines = doc.splitTextToSize(name, labelW) as string[];
+      doc.text(nameLines.slice(0, 1), x + labelW / 2, y + labelH + 2.2, {
+        align: "center",
+        baseline: "top",
+      });
+      if (meta) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(5.5);
+        doc.setTextColor(110, 110, 110);
+        const metaLines = doc.splitTextToSize(meta, labelW) as string[];
+        doc.text(metaLines.slice(0, 1), x + labelW / 2, y + labelH + 4.8, {
+          align: "center",
+          baseline: "top",
+        });
+      }
+
+      if (slot === perPage - 1) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+
+    const filename = stampFilename(`apolo-etiquetas-qr-${printable.length}`, "pdf");
+    const blob = doc.output("blob");
+    triggerDownload(blob, filename);
+    return { ok: true, count: printable.length, filename };
+  } catch (error) {
+    return {
+      ok: false,
+      count: 0,
+      error: error instanceof Error ? error.message : "No se pudo generar el PDF.",
+    };
+  }
 }
 
 /** Descarga PNG(s) de etiquetas para guardar e imprimir después desde la app de la impresora. */

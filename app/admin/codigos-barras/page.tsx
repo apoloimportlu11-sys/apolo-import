@@ -9,6 +9,7 @@ import {
   Cable,
   Download,
   FileImage,
+  FileText,
   FolderOpen,
   Loader2,
   Minus,
@@ -31,6 +32,7 @@ import {
   barcodeValue,
   deleteSavedBarcodeBatch,
   downloadBarcodeLabelsHtml,
+  downloadBarcodeLabelsPdf,
   downloadBarcodeLabelsPng,
   findProductByBarcode,
   LABEL_SIZES,
@@ -97,6 +99,7 @@ export default function CodigosBarrasPage() {
   const [showBrandMark, setShowBrandMark] = useState(true);
   const [showSkuText, setShowSkuText] = useState(false);
   const [directPrinting, setDirectPrinting] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const thermalSupport = useMemo(() => isThermalDirectPrintSupported(), []);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -369,6 +372,31 @@ export default function CodigosBarrasPage() {
     }
   }
 
+  async function handleDownloadPdf(scope: "selected" | "visible") {
+    const items = resolveScope(scope);
+    if (!items) return;
+    setExportingPdf(true);
+    try {
+      toast.message("Generando PDF…", {
+        description: `${items.length} etiqueta${items.length === 1 ? "" : "s"} 40×20 (QR + logo).`,
+      });
+      const result = await downloadBarcodeLabelsPdf(items, {
+        ...printOptions,
+        copies: 1,
+        showBrandMark: true,
+      });
+      if (!result.ok) {
+        toast.error(result.error || "No se pudo generar el PDF.");
+        return;
+      }
+      toast.success(`PDF listo (${result.count} etiquetas).`, {
+        description: result.filename || "QR + logo de marca + nombre debajo.",
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
   function handleSaveBatch() {
     const items = resolveScope("selected");
     if (!items) return;
@@ -519,6 +547,16 @@ export default function CodigosBarrasPage() {
           >
             {saving ? <Loader2 className="size-4 animate-spin" /> : <FileImage className="size-4" />}
             PNG
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleDownloadPdf("selected")}
+            disabled={loading || exportingPdf || selectedItems.length === 0}
+            className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--admin-line)] px-4 text-sm text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50"
+            title="Descargar PDF con QR y nombre de cada producto seleccionado"
+          >
+            {exportingPdf ? <Loader2 className="size-4 animate-spin" /> : <FileText className="size-4" />}
+            PDF ({counts.selected})
           </button>
           <button
             type="button"
@@ -1034,6 +1072,16 @@ export default function CodigosBarrasPage() {
               >
                 <Download className="size-3.5" />
                 HTML visibles
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDownloadPdf("visible")}
+                disabled={filtered.length === 0 || exportingPdf}
+                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--admin-line)] px-3 text-xs text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50"
+                title="PDF con todos los QR visibles (filtro actual) + nombre"
+              >
+                {exportingPdf ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}
+                PDF visibles ({filtered.length})
               </button>
               <button
                 type="button"
