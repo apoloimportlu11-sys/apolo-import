@@ -1,0 +1,22 @@
+---
+description: Responsive profesional — móvil propio, no desktop reducido
+globs: "{app,components,hooks}/**/*.{ts,tsx,css,module.css}"
+alwaysApply: false
+---
+
+# Responsive & Mobile First
+
+## Breakpoints mentales
+- 360px (mínimo), móviles modernos, tablet (~768), laptop, desktop, wide.
+- Hook existente: `hooks/use-mobile.ts` / `components/ui/use-mobile.tsx` (umbral 768). Preferir CSS/`clamp` cuando baste.
+
+## Principios
+- Diseñar experiencia móvil propia: reordenar secciones, menú táctil, tipografía legible, CTAs al alcance del pulgar.
+- Tipografía e imágenes fluidas (`clamp`, tokens `--fs-*`, `--h-*`, `--w-*` en `globals.css`).
+- Sin overflow-x, sin solapes, sin texto cortado, sin controles < ~44px.
+- Carruseles/3D: simplificar en móvil (menos perspectiva, menos items, pause si `prefers-reduced-motion`).
+
+## Checklist móvil
+- Header/menú usable; filtros de catálogo accesibles; drawers (`vaul`/sheet) no atrapan scroll.
+- Imágenes no empujan layout; `sizes` correctos en `next/image`.
+- Probar 360 / 390 / 768 / 1280 mentalmente al implementar layouts críticos.

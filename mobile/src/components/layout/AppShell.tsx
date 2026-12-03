@@ -1,49 +1,57 @@
-import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
-import { useAuth } from '../../hooks/useAuth.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { LoadingState } from '../feedback/Status.tsx'
 import { BottomNav } from '../navigation/BottomNav.tsx'
-import { MoreSheet } from '../navigation/MoreSheet.tsx'
-import { FictionMark } from '../ui/Panel.tsx'
+import { Icon } from '../ui/Icon.tsx'
+import { supabaseConfigStatus } from '../../services/supabase.ts'
+
+/** Solo pantallas stack ocultan la barra; actividad/historial la mantiene. */
+const stack = /^\/(clientes\/[^/]+|visitas\/nueva)/
 
 export function AppShell() {
   const location = useLocation()
-  const { profile } = useAuth()
   const { loading: portfolioLoading } = usePortfolio()
-  const [moreOpen, setMoreOpen] = useState(false)
-
-  useEffect(() => {
-    setMoreOpen(false)
-  }, [location.pathname])
+  const nested = stack.test(location.pathname)
+  const connection = supabaseConfigStatus()
+  const online = connection.configured
 
   return (
-    <div className="min-h-dvh bg-bg text-ink">
-      <div className="mx-auto flex h-dvh w-full max-w-md flex-col">
-        <header className="shrink-0 bg-graphite text-white" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-          <div className="flex items-stretch">
-            <span className="w-1.5 bg-primary" aria-hidden="true" />
-            <div className="flex flex-1 items-end justify-between gap-3 px-4 py-4">
-              <div>
-                <p className="text-xl font-semibold tracking-tight">Apolo</p>
-                <p className="text-sm text-white/80">Vendedor</p>
-              </div>
-              {profile ? (
-                <p className="border border-accent px-2 py-1 text-xs font-medium text-accent">
-                  Cartera real
-                </p>
-              ) : (
-                <FictionMark onDark />
-              )}
-            </div>
+    <div
+      className="ap-app"
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+      }}
+    >
+      {nested ? null : (
+        <div className="ap-netbar" style={{ pointerEvents: 'none' }} aria-label="Estado del dispositivo">
+          <span className={`ap-net-item ${online ? '' : 'is-offline'}`}>
+            <span className="ap-dot" aria-hidden="true" />
+            {online ? 'En línea' : 'Sin configuración'}
+          </span>
+          <span className="ap-net-sep" aria-hidden="true" />
+          <span className="ap-net-item is-warn">
+            <Icon name="navigation" className="od-icon i-14" />
+            GPS no conectado
+          </span>
+          <span className="ap-net-sep" aria-hidden="true" />
+          <span className="ap-net-item">
+            <Icon name="cloud" className="od-icon i-14" />
+            Sin cola
+          </span>
+        </div>
+      )}
+
+      <main className="ap-scroll">
+        {portfolioLoading ? (
+          <div className="ap-screen">
+            <LoadingState label="Cargando tu cartera" />
           </div>
-        </header>
-        <main className="flex-1 overflow-y-auto px-4 py-5">
-          {portfolioLoading ? <LoadingState label="Cargando tu cartera" /> : <Outlet />}
-        </main>
-        <BottomNav moreOpen={moreOpen} onMore={() => setMoreOpen((open) => !open)} />
-      </div>
-      {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} /> : null}
+        ) : (
+          <Outlet />
+        )}
+      </main>
+
+      {nested ? null : <BottomNav />}
     </div>
   )
 }

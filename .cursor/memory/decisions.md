@@ -47,3 +47,36 @@
 - **Alternatives**: merge con memoria local sin trackear, o restaurar SMTP
 - **Trade-offs**: el formulario de contacto local falla hasta configurar `RESEND_API_KEY`
 - **Files affected**: árbol completo del pull; `.env.local` no se tocó
+
+## [DEC-007] Cursor Creative Studio (reglas permanentes)
+- **Date**: 2026-12-03
+- **Choice**: 10 reglas `.mdc` de diseño/motion/3D/a11y/perf + sync menor de `frontend.mdc` (tokens light reales + Oswald). Sin rediseño de UI ni deps nuevas.
+- **Reason**: Operar el IDE como estudio premium Awwwards-ready respetando stack Apolo
+- **Alternatives**: Un solo mega-rule; skill solo personal sin project rules
+- **Trade-offs**: Más contexto en prompts de UI; reglas existentes de producto/DB intactas
+- **Files affected**: `.cursor/rules/*-*.mdc` studio, `frontend.mdc`, memoria
+
+## [DEC-008] Apolo Logística Vendedor — DESIGN FIRST v2
+- **Date**: 2026-12-03
+- **Choice**: Paquete `design/apolo-logistica-vendedor/` como fuente de verdad; **no más parches visuales en `mobile/`** hasta aprobación explícita del paquete.
+- **Reason**: Calidad SaaS empresarial; evitar rediseño improvisado por prompts
+- **Alternatives**: Seguir iterando en código (rechazado)
+- **Trade-offs**: Implementación pausada; prototipo HTML + docs como entregables
+- **Files affected**: `design/apolo-logistica-vendedor/**` (solo diseño)
+- **Superseded**: 2026-12-03 — paquetes antiguos borrados; nueva plantilla en `design/plantilla/`
+
+## [DEC-009] Limpieza de diseños antiguos del módulo Vendedor
+- **Date**: 2026-12-03
+- **Choice**: Eliminar `design/apolo-vendedor` y `design/apolo-logistica-vendedor`; dejar `design/plantilla/` vacía para la nueva entrega HTML/MD/JSON.
+- **Reason**: El usuario aporta plantilla nueva; evitar confusión con prototipos viejos
+- **Alternatives**: Archivar en otra carpeta
+- **Trade-offs**: Se pierde el prototipo HTML previo (recuperable solo por git/historial si existía commit)
+- **Files affected**: `design/**`
+
+## [DEC-010] Implementar plantilla visual en mobile/
+- **Date**: 2026-12-03
+- **Choice**: Portar `design/plantilla/` a React/Vite: tokens `ap-*`, Manrope+Inter, nav 5 tabs, pantallas con datos reales/honestos (sin métricas inventadas de visitas/pedidos).
+- **Reason**: Aprobación explícita del usuario; handoff OpenDesign como contrato visual
+- **Alternatives**: Seguir con parches Tailwind ad hoc
+- **Trade-offs**: Catálogo/carrito de pedidos queda empty hasta sync de productos; GPS ilustrativo
+- **Files affected**: `mobile/src/**`, `@fontsource/manrope`

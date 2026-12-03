@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { EmptyState, ErrorState } from '../../components/feedback/Status.tsx'
-import { Button } from '../../components/ui/Button.tsx'
+import { Icon } from '../../components/ui/Icon.tsx'
+import { initials } from '../../components/ui/initials.ts'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 
 export function CustomersPage() {
@@ -21,68 +22,77 @@ export function CustomersPage() {
 
   if (error) {
     return (
-      <ErrorState
-        title="No se pudo cargar la cartera"
-        body={error}
-        action={
-          <Button tone="quiet" onClick={() => void refresh()}>
-            Reintentar
-          </Button>
-        }
-      />
+      <section className="ap-screen">
+        <ErrorState
+          title="No se pudo cargar la cartera"
+          body={error}
+          action={
+            <button className="ap-btn ap-btn-secondary" type="button" onClick={() => void refresh()}>
+              Reintentar
+            </button>
+          }
+        />
+      </section>
     )
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Clientes</h1>
-        <p className="mt-1 text-sm text-muted">
-          {customers.length === 0
-            ? 'Todavía no tienes clientes asignados.'
-            : `${customers.length} cliente${customers.length === 1 ? '' : 's'} de tu cartera.`}
-        </p>
-      </div>
-      <label className="flex flex-col gap-1 text-sm">
-        Buscar
+    <section className="ap-screen">
+      <header className="ap-head">
+        <div className="ap-head-row">
+          <div>
+            <p className="ap-eyebrow">Cartera · {customers.length} asignados</p>
+            <h1 className="ap-title">Clientes</h1>
+          </div>
+          <Link className="ap-iconbtn red" to="/mapa" aria-label="Ver en el mapa">
+            <Icon name="map" className="od-icon i-20" />
+          </Link>
+        </div>
+      </header>
+
+      <label className="ap-search">
+        <Icon name="search" className="od-icon i-18" />
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="min-h-11 border border-line bg-bg px-3 text-base text-ink"
-          placeholder="Nombre, zona o ciudad"
+          placeholder="Buscar clientes"
+          aria-label="Buscar clientes"
         />
+        {query ? (
+          <button className="ap-search-clear" type="button" aria-label="Limpiar" onClick={() => setQuery('')}>
+            <Icon name="x" className="od-icon i-14" />
+          </button>
+        ) : null}
       </label>
+
       {filtered.length === 0 ? (
         <EmptyState
-          title={customers.length === 0 ? 'Sin cartera' : 'Nada coincide'}
+          title={customers.length === 0 ? 'Sin cartera' : 'Sin resultados'}
           body={
             customers.length === 0
               ? 'Cuando un admin te asigne clientes, aparecerán aquí.'
-              : 'No hay un cliente con ese texto en tu cartera.'
-          }
-          action={
-            query ? (
-              <Button tone="quiet" onClick={() => setQuery('')}>
-                Limpiar búsqueda
-              </Button>
-            ) : undefined
+              : 'Prueba con otro nombre o quita los filtros.'
           }
         />
       ) : (
-        <ul className="border-t border-line">
+        <div className="ap-list" style={{ marginTop: 14 }}>
           {filtered.map((customer) => (
-            <li key={customer.id} className="border-b border-line">
-              <Link className="flex min-h-16 items-center justify-between gap-3 py-2" to={`/clientes/${customer.id}`}>
-                <span>
-                  <span className="block font-medium">{customer.tradeName}</span>
-                  <span className="block text-sm text-muted">{customer.contact}</span>
+            <Link key={customer.id} className="ap-listrow" to={`/clientes/${customer.id}`}>
+              <span className="ap-avatar">{initials(customer.tradeName)}</span>
+              <span className="ap-client-main ap-fill">
+                <span className="ap-rowline">
+                  <span className="ap-client-name">{customer.tradeName}</span>
                 </span>
-                <span className="text-sm text-muted">{customer.zone}</span>
-              </Link>
-            </li>
+                <span className="ap-client-meta">{customer.contact || 'Sin contacto'}</span>
+                <span className="ap-client-addr">{customer.zone}</span>
+              </span>
+              <span className="ap-chev">
+                <Icon name="chevronRight" className="od-icon i-18" />
+              </span>
+            </Link>
           ))}
-        </ul>
+        </div>
       )}
-    </div>
+    </section>
   )
 }

@@ -1,7 +1,5 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
-import { Button } from '../../components/ui/Button.tsx'
-import { FictionMark } from '../../components/ui/Panel.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { LoadingState } from '../../components/feedback/Status.tsx'
 
@@ -14,7 +12,7 @@ export function LoginPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto flex min-h-dvh w-full max-w-md items-center px-4">
+      <div className="ap-app" style={{ justifyContent: 'center', padding: '0 20px' }}>
         <LoadingState label="Revisando sesión" />
       </div>
     )
@@ -38,70 +36,77 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-bg text-ink">
-      <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col">
-        <header className="bg-graphite text-white" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-          <div className="flex items-stretch">
-            <span className="w-1.5 bg-primary" aria-hidden="true" />
-            <div className="flex flex-1 items-end justify-between gap-3 px-4 py-4">
-              <div>
-                <p className="text-xl font-semibold tracking-tight">Apolo</p>
-                <p className="text-sm text-white/80">Vendedor</p>
-              </div>
-              <FictionMark onDark />
-            </div>
-          </div>
-        </header>
-
-        <form className="flex flex-1 flex-col gap-4 px-4 py-6" onSubmit={onSubmit}>
+    <div className="ap-app" style={{ padding: '24px 20px', overflowY: 'auto' }}>
+      <div style={{ marginTop: 'auto', marginBottom: 24, maxWidth: 420, width: '100%', marginInline: 'auto' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
+          <span
+            aria-hidden="true"
+            style={{
+              width: 18,
+              height: 18,
+              background: 'var(--ap-red)',
+              clipPath: 'polygon(50% 0, 100% 100%, 0 100%)',
+            }}
+          />
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Entrar</h1>
-            <p className="mt-1 text-sm text-muted">
-              Usa la cuenta del vendedor del piloto. Verás solo tu cartera asignada.
+            <p style={{ margin: 0, fontFamily: 'var(--ap-font-display)', fontWeight: 800, letterSpacing: '0.04em' }}>
+              APOLO
+            </p>
+            <p className="ap-sub" style={{ margin: 0 }}>
+              Logística · Vendedor
             </p>
           </div>
-
-          {!configured ? (
-            <p className="border border-primary bg-surface px-3 py-3 text-sm" role="alert">
-              Falta configurar `mobile/.env` con `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`.
-            </p>
-          ) : null}
-
-          <label className="flex flex-col gap-1 text-sm">
-            Correo
-            <input
-              type="email"
-              autoComplete="username"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className="min-h-11 border border-line bg-bg px-3 text-base text-ink"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1 text-sm">
-            Contraseña
-            <input
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="min-h-11 border border-line bg-bg px-3 text-base text-ink"
-            />
-          </label>
-
-          {error ? (
-            <p className="border border-primary bg-surface px-3 py-3 text-sm text-primary" role="alert">
-              {error}
-            </p>
-          ) : null}
-
-          <Button type="submit" disabled={submitting || !configured}>
-            {submitting ? 'Entrando…' : 'Entrar'}
-          </Button>
-        </form>
+        </div>
+        <h1 className="ap-title">Entrar</h1>
+        <p className="ap-sub">Usa la cuenta del vendedor del piloto. Verás solo tu cartera asignada.</p>
       </div>
+
+      <form className="ap-stack-12" onSubmit={onSubmit} style={{ marginBottom: 'auto', maxWidth: 420, width: '100%', marginInline: 'auto' }}>
+        {!configured ? (
+          <div className="ap-offline" style={{ margin: 0 }}>
+            Falta configurar mobile/.env con VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY.
+          </div>
+        ) : null}
+
+        <div className="ap-field">
+          <label className="ap-label" htmlFor="login-email">
+            Correo
+          </label>
+          <input
+            id="login-email"
+            className="ap-input"
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </div>
+        <div className="ap-field">
+          <label className="ap-label" htmlFor="login-password">
+            Contraseña
+          </label>
+          <input
+            id="login-password"
+            className="ap-input"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </div>
+
+        {error ? (
+          <p className="ap-error is-visible" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <button className="ap-btn ap-btn-primary ap-btn-block" type="submit" disabled={submitting || !configured}>
+          {submitting ? 'Entrando…' : 'Entrar'}
+        </button>
+      </form>
     </div>
   )
 }

@@ -1,0 +1,26 @@
+---
+description: Estándares de diseño web premium tipo Awwwards aplicados a Apolo
+globs: "{app,components}/**/*.{ts,tsx,css,module.css}"
+alwaysApply: false
+---
+
+# Premium Web Design
+
+## Composición
+- Primer viewport = una composición (no dashboard): marca/héroe, headline, apoyo, CTAs, ancla visual dominante.
+- Hero full-bleed o plano visual dominante; evitar collage de cards en el hero.
+- Secciones con un solo job: un headline + una idea. Ritmo vertical con `--space-section-y*`.
+- Ancla real: producto, vehículo, metal, aceite, taller — no solo gradientes abstractos.
+
+## Craft visual
+- Tipografía expresiva y proporciones consistentes; tracking/leading intencionados.
+- Imágenes de alta calidad vía `next/image`; respetar `ImageProtection` en storefront.
+- Navegación moderna (`components/header.tsx`); footers útiles, no rellenos.
+- Microinteracciones y hovers con propósito (feedback, jerarquía), no ruido.
+
+## Referencias
+- Inspiración: Awwwards, Behance, Dribbble, Land-book, Godly, SiteInspire, Webflow Showcase, marcas auto/industrial.
+- Usar referencias como inspiración, nunca copia. Si no se pudo investigar una URL, no afirmar que se investigó.
+
+## Evitar
+- Plantillas repetitivas, exceso de cards, sombras multicapa, pills decorativas, icon rows sin contenido, stats strips genéricos en el hero.

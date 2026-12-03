@@ -1,55 +1,28 @@
-import { NavLink, useLocation } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
+import { Icon, type IconName } from '../ui/Icon.tsx'
 
-const items = [
-  { to: '/', label: 'Inicio', end: true },
-  { to: '/mapa', label: 'Mapa', end: false },
-  { to: '/clientes', label: 'Clientes', end: false },
+const items: { to: string; label: string; end?: boolean; icon: IconName }[] = [
+  { to: '/', label: 'Inicio', end: true, icon: 'home' },
+  { to: '/clientes', label: 'Clientes', icon: 'users' },
+  { to: '/mapa', label: 'Mapa', icon: 'map' },
+  { to: '/visitas', label: 'Visitas', icon: 'clipboard' },
+  { to: '/pedidos', label: 'Pedidos', icon: 'bag' },
 ]
 
-const morePaths = ['/visitas', '/pedidos', '/historial', '/perfil']
-
-export function BottomNav({ moreOpen, onMore }: { moreOpen: boolean; onMore: () => void }) {
-  const { pathname } = useLocation()
-  const moreActive = moreOpen || morePaths.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+export function BottomNav() {
   return (
-    <nav
-      className="shrink-0 border-t border-line bg-bg"
-      aria-label="Principal"
-      style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-    >
-      <div className="grid grid-cols-4">
-        {items.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) =>
-              `flex min-h-14 flex-col items-center justify-center text-sm ${
-                isActive ? 'text-ink' : 'text-muted'
-              }`
-            }
-          >
-            {({ isActive }) => (
-              <>
-                <span className={`mb-1 h-1 w-6 ${isActive ? 'bg-accent' : 'bg-transparent'}`} />
-                {item.label}
-              </>
-            )}
-          </NavLink>
-        ))}
-        <button
-          type="button"
-          className={`flex min-h-14 flex-col items-center justify-center text-sm ${
-            moreActive ? 'text-ink' : 'text-muted'
-          }`}
-          aria-expanded={moreOpen}
-          aria-controls="more-sheet"
-          onClick={onMore}
+    <nav className="ap-tabbar" aria-label="Navegación principal">
+      {items.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.end}
+          className={({ isActive }) => `ap-tab${isActive ? ' is-active' : ''}`}
         >
-          <span className={`mb-1 h-1 w-6 ${moreActive ? 'bg-accent' : 'bg-transparent'}`} />
-          Más
-        </button>
-      </div>
+          <Icon name={item.icon} className="od-icon i-20" />
+          <span className="ap-tab-label">{item.label}</span>
+        </NavLink>
+      ))}
     </nav>
   )
 }

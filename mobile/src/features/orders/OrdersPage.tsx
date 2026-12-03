@@ -1,16 +1,31 @@
-import { EmptyState } from '../../components/feedback/Status.tsx'
+import { Link } from 'react-router-dom'
+import { Icon } from '../../components/ui/Icon.tsx'
 
 export function OrdersPage() {
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Pedidos</h1>
-        <p className="mt-1 text-sm text-muted">La creación de pedidos desde el móvil llega después.</p>
+    <section className="ap-screen">
+      <header className="ap-head">
+        <div className="ap-head-row">
+          <div>
+            <p className="ap-eyebrow">Catálogo Apolo</p>
+            <h1 className="ap-title">Pedidos</h1>
+            <p className="ap-sub">La creación de pedidos desde el móvil llega después.</p>
+          </div>
+        </div>
+      </header>
+
+      <div className="ap-empty">
+        <div className="ap-empty-icon">
+          <Icon name="bag" className="od-icon i-22" />
+        </div>
+        <p className="ap-empty-title">Sin pedidos en el móvil</p>
+        <p className="ap-empty-text">
+          El diseño de catálogo y carrito está en la plantilla. Cuando conectemos productos, verás aquí solo los tuyos.
+        </p>
+        <Link className="ap-btn ap-btn-secondary" to="/" style={{ marginTop: 8 }}>
+          Volver al inicio
+        </Link>
       </div>
-      <EmptyState
-        title="Sin pedidos en el móvil"
-        body="Cuando conectemos pedidos, verás aquí solo los tuyos."
-      />
-    </div>
+    </section>
   )
 }

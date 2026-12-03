@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom'
-import { EmptyState } from '../../components/feedback/Status.tsx'
+import { Icon } from '../../components/ui/Icon.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 
 export function VisitsPage() {
@@ -7,34 +7,66 @@ export function VisitsPage() {
   const { customers } = usePortfolio()
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{history ? 'Historial' : 'Visitas'}</h1>
-        <p className="mt-1 text-sm text-muted">
-          La sincronización de visitas reales llega en el siguiente paso. Mientras tanto puedes abrir
-          un cliente de tu cartera.
-        </p>
-      </div>
+    <section className="ap-screen">
+      <header className="ap-head">
+        <div className="ap-head-row">
+          <div>
+            <p className="ap-eyebrow">{history ? 'Historial del vendedor' : new Intl.DateTimeFormat('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</p>
+            <h1 className="ap-title">{history ? 'Actividad' : 'Visitas'}</h1>
+            <p className="ap-sub">
+              {history
+                ? 'Los movimientos reales aparecerán cuando haya sincronización.'
+                : `0 completadas · ${customers.length} pendientes de registrar`}
+            </p>
+          </div>
+          {!history ? (
+            <Link
+              className="ap-iconbtn red"
+              to={customers[0] ? `/visitas/nueva?cliente=${customers[0].id}` : '/clientes'}
+              aria-label="Registrar visita"
+            >
+              <Icon name="plus" className="od-icon i-20" />
+            </Link>
+          ) : null}
+        </div>
+      </header>
+
       {customers.length === 0 ? (
-        <EmptyState title="Sin clientes" body="No hay visitas que mostrar hasta tener cartera." />
+        <div className="ap-empty">
+          <div className="ap-empty-icon">
+            <Icon name="clipboard" className="od-icon i-22" />
+          </div>
+          <p className="ap-empty-title">Sin clientes</p>
+          <p className="ap-empty-text">No hay visitas que mostrar hasta tener cartera.</p>
+        </div>
+      ) : history ? (
+        <div className="ap-empty">
+          <div className="ap-empty-icon">
+            <Icon name="clock" className="od-icon i-22" />
+          </div>
+          <p className="ap-empty-title">Sin actividad aún</p>
+          <p className="ap-empty-text">Cuando guardes visitas o pedidos con sync, el historial saldrá aquí.</p>
+        </div>
       ) : (
-        <ul className="border-t border-line">
-          {customers.map((customer) => (
-            <li key={customer.id} className="border-b border-line py-3">
-              <Link className="inline-flex min-h-11 items-center font-medium" to={`/clientes/${customer.id}`}>
-                {customer.tradeName}
+        <div className="ap-list">
+          {customers.map((customer, index) => (
+            <div key={customer.id} className="ap-listrow" style={{ cursor: 'default' }}>
+              <span className="ap-time">
+                <strong>{String(index + 1).padStart(2, '0')}</strong>
+                <small>HOY</small>
+              </span>
+              <span className="ap-list-main" style={{ flex: 1, minWidth: 0 }}>
+                <span className="ap-list-title">{customer.tradeName}</span>
+                <span className="ap-list-sub">{customer.zone}</span>
+              </span>
+              <span className="ap-status pending">Pendiente</span>
+              <Link className="ap-linkbtn" to={`/visitas/nueva?cliente=${customer.id}`}>
+                Registrar
               </Link>
-              <p className="text-sm text-muted">{customer.zone}</p>
-              <Link
-                className="mt-2 inline-flex min-h-11 items-center text-sm text-primary"
-                to={`/visitas/nueva?cliente=${customer.id}`}
-              >
-                Registrar visita
-              </Link>
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
-    </div>
+    </section>
   )
 }

@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react'
 import { NavLink } from 'react-router-dom'
+import { Icon, type IconName } from '../ui/Icon.tsx'
 import { ThemeSwitch } from '../ui/ThemeSwitch.tsx'
 
-const links = [
-  { to: '/visitas', label: 'Visitas' },
-  { to: '/pedidos', label: 'Pedidos' },
-  { to: '/historial', label: 'Historial' },
-  { to: '/perfil', label: 'Perfil' },
+const links: { to: string; label: string; icon: IconName }[] = [
+  { to: '/visitas', label: 'Visitas', icon: 'clipboard' },
+  { to: '/pedidos', label: 'Pedidos', icon: 'bag' },
+  { to: '/historial', label: 'Actividad', icon: 'clock' },
+  { to: '/perfil', label: 'Perfil', icon: 'user' },
 ]
 
 export function MoreSheet({ onClose }: { onClose: () => void }) {
@@ -22,39 +23,43 @@ export function MoreSheet({ onClose }: { onClose: () => void }) {
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-[color-mix(in_srgb,var(--graphite)_72%,transparent)]">
+    <div className="ap-scrim" style={{ position: 'fixed', display: 'flex', alignItems: 'flex-end' }}>
       <button type="button" className="absolute inset-0" aria-label="Cerrar menú" onClick={onClose} />
       <div
-        id="more-sheet"
+        className="ap-sheet"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="more-title"
-        className="relative z-10 w-full max-w-md border border-line bg-bg px-4 pt-4"
-        style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
+        style={{ position: 'relative', width: '100%', maxWidth: '28rem', margin: '0 auto' }}
       >
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 id="more-title" className="text-lg font-semibold tracking-tight">
-            Más
-          </h2>
-          <button ref={closeRef} type="button" className="min-h-11 px-3 text-sm" onClick={onClose}>
-            Cerrar
+        <div className="ap-sheet-head">
+          <div>
+            <p className="ap-sheet-title">Más</p>
+          </div>
+          <button ref={closeRef} className="ap-iconbtn" type="button" onClick={onClose} aria-label="Cerrar">
+            <Icon name="x" className="od-icon i-18" />
           </button>
         </div>
-        <ul className="border-t border-line">
-          {links.map((link) => (
-            <li key={link.to} className="border-b border-line">
-              <NavLink
-                to={link.to}
-                className="flex min-h-12 items-center text-base"
-                onClick={onClose}
-              >
-                {link.label}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-5">
-          <ThemeSwitch />
+        <div className="ap-sheet-body">
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {links.map((link) => (
+              <li key={link.to}>
+                <NavLink className="ap-setting" to={link.to} onClick={onClose}>
+                  <span className="ap-setting-icon">
+                    <Icon name={link.icon} className="od-icon i-18" />
+                  </span>
+                  <span className="ap-setting-main">
+                    <span className="ap-setting-title">{link.label}</span>
+                  </span>
+                  <span className="ap-chev">
+                    <Icon name="chevronRight" className="od-icon i-18" />
+                  </span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+          <div style={{ marginTop: 16 }}>
+            <ThemeSwitch />
+          </div>
         </div>
       </div>
     </div>

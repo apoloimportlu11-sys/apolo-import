@@ -26,6 +26,12 @@ Monolito Next.js: UI pública + `/admin`; datos/auth en Supabase; side effects e
 - Entorno local (`.env.local`): Supabase + OpenAI presentes. Contacto exige `RESEND_API_KEY` (aún no configurada). `GMAIL_*` quedó sin uso.
 
 ## Dependencies
-- Runtime: next, react, supabase, zod, resend, radix/shadcn, recharts, dnd-kit
-- Dev: vitest, tailwind 4, pg, typescript
+- Runtime: next, react, supabase, zod, resend, radix/shadcn, recharts, dnd-kit, motion, lenis, styled-components, embla
+- 3D actual: Google `model-viewer` (CDN) vía `ModelViewer3D` + CSS 3D en `Carousel3D` — sin Three/R3F aún
+- Dev: vitest, tailwind 4, pg, typescript, playwright
 - External APIs: OpenAI, Resend, Supabase
+
+## Creative Studio
+- Reglas en `.cursor/rules/`: creative-direction, ui-ux-design-system, premium-web-design, responsive-mobile-first, motion-design, threejs-webgl, frontend-architecture-studio, performance-optimization, accessibility, visual-quality-assurance
+- Storefront motion: `components/home/*`, `smooth-scroll`, `public-atmosphere`
+- No instalar GSAP/Three/Lottie sin necesidad demostrada y OK explícito

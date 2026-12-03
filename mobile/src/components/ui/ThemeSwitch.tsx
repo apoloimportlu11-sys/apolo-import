@@ -9,22 +9,18 @@ const options: { id: ThemeChoice; label: string }[] = [
 export function ThemeSwitch() {
   const { choice, setChoice } = useTheme()
   return (
-    <div role="radiogroup" aria-label="Tema" className="grid grid-cols-3 border border-line">
-      {options.map((option) => {
-        const selected = choice === option.id
-        return (
-          <button
-            key={option.id}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            className={`min-h-11 text-sm ${selected ? 'bg-graphite text-white' : 'bg-bg text-ink'}`}
-            onClick={() => setChoice(option.id)}
-          >
-            {option.label}
-          </button>
-        )
-      })}
+    <div role="radiogroup" aria-label="Tema" className="ap-seg">
+      {options.map((option) => (
+        <label key={option.id}>
+          <input
+            type="radio"
+            name="theme"
+            checked={choice === option.id}
+            onChange={() => setChoice(option.id)}
+          />
+          <span>{option.label}</span>
+        </label>
+      ))}
     </div>
   )
 }

@@ -1,0 +1,27 @@
+---
+description: Arquitectura frontend del storefront creativo — capas, RSC y reutilización
+globs: "{app,components,hooks,lib}/**/*.{ts,tsx}"
+alwaysApply: false
+---
+
+# Frontend Architecture (Studio)
+
+## Capas
+- App Router: páginas en `app/`; UI en `components/`; lógica en `hooks/` + `lib/`.
+- Preferir Server Components; `"use client"` solo con interactividad/animaciones/estado.
+- Admin (`app/admin/**`) separado del storefront; no mezclar temas admin en marketing sin necesidad.
+
+## Reutilización
+- Home storytelling: `components/home/*`. Catálogo: `components/catalog/*`. UI base: `components/ui/*`.
+- Datos públicos: hooks (`use-public-catalog`, brands, business settings) y `lib/*-data.ts`.
+- Cotización/realtime: no reinventar providers existentes.
+
+## Código
+- TypeScript estricto en props públicas; evitar `any`.
+- Composiciones pequeñas y mantenibles; colocalizar CSS modules cuando el componente lo use.
+- No duplicar lógica de filtros, galería o media (`MediaSelector`, Storage `products`).
+- Cambios de dependencias UI solo si no existe primitivo Radix/shadcn equivalente (ver `frontend.mdc`).
+
+## Integridad
+- Preservar Supabase clients (`lib/supabase-*.ts`), validaciones Zod y Route Handlers.
+- Compatibilidad Vercel / Next 16: consultar `node_modules/next/dist/docs/` ante dudas de API.

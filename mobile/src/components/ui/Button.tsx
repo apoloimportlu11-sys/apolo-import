@@ -7,12 +7,12 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 export function Button({ tone = 'primary', className = '', type = 'button', ...props }: ButtonProps) {
   const toneClass =
     tone === 'primary'
-      ? 'bg-primary text-on-primary'
-      : 'border border-line bg-transparent text-ink'
+      ? 'bg-primary text-on-primary active:bg-primary/90'
+      : 'border border-line bg-transparent text-ink active:bg-surface'
   return (
     <button
       type={type}
-      className={`inline-flex min-h-11 items-center justify-center px-4 text-sm font-medium ${toneClass} ${className}`}
+      className={`inline-flex min-h-12 items-center justify-center rounded-lg px-4 text-sm font-semibold disabled:opacity-50 ${toneClass} ${className}`}
       {...props}
     />
   )

@@ -1,0 +1,28 @@
+---
+description: Sistema UI/UX — tokens, tipografía, componentes y estados
+globs: "{app,components,hooks}/**/*.{ts,tsx,css,module.css}"
+alwaysApply: false
+---
+
+# UI/UX Design System
+
+## Tokens (fuente de verdad)
+- CSS variables en `app/globals.css` (`html.light` / storefront). No hardcodear colores de marca nuevos sin actualizar tokens.
+- Escala tipográfica fluida: `--fs-hero-title`, `--fs-h1`…`--fs-body`. Espaciado: `--space-section-y*`.
+- Fuentes: Montserrat (marca/display), Oswald (acentos display), Inter/Roboto (UI/cuerpo). Via `app/layout.tsx`.
+- Utilidad de clases: `cn` (`lib/utils.ts`). Primitivos: `components/ui/*` (shadcn new-york + Radix).
+
+## Jerarquía
+- Una headline dominante, un subtítulo corto, un grupo CTA. Line length < ~80 caracteres.
+- Contraste tipográfico claro (peso/tamaño/tracking); no acentuar una sola palabra al azar.
+- Botones: primario (rojo), secundario (outline/grafito), ghost. Estados hover/focus/active/disabled visibles.
+
+## Componentes reutilizables
+- Extender `header`, `footer`, `hero`, catalog cards, carousels, drawers, forms existentes antes de crear variantes.
+- Cards solo cuando contengan interacción o unidad de contenido necesaria; no cardificar todo.
+- Formularios: Zod en `lib/validations/*` + patrones existentes; toasts con sonner.
+
+## UX
+- Flujos claros (catálogo → detalle → cotización). Preservar `QuoteProvider` / `QuoteDrawer` / `FloatingQuoteButton`.
+- Feedback inmediato en acciones; empty/error states con siguiente paso concreto.
+- Touch targets ≥ 44px; focus visible siempre.

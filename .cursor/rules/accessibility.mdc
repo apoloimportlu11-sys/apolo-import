@@ -1,0 +1,26 @@
+---
+description: Accesibilidad WCAG — teclado, contraste, motion y semántica
+globs: "{app,components}/**/*.{ts,tsx}"
+alwaysApply: false
+---
+
+# Accessibility
+
+## Semántica y teclado
+- Landmarks: `header`, `nav`, `main`, `footer`. Headings en orden lógico.
+- Controles nativos o Radix; no divs clickeables sin rol/teclado.
+- Focus visible (ring de marca); trampas de foco en dialogs/sheets (Radix/vaul).
+- Menú móvil: Escape cierra; retorno de foco al trigger.
+
+## Contenido
+- Alt texto útil en productos/marca; decorativos con `alt=""` o `aria-hidden`.
+- Contraste AA mínimo sobre rojo/oro/grafito; no texto fino sobre foto sin overlay.
+- Labels en formularios; errores anunciables; no depender solo del color (stock, estados).
+
+## Motion y medios
+- Honrar `prefers-reduced-motion` / `useReducedMotion`.
+- Autoplay de carruseles con pausa; `model-viewer` operable por teclado/touch.
+- `ImageProtection` no debe impedir lectores de pantalla de forma abusiva en contenido informativo.
+
+## Criterio
+- Si un control no se usa con teclado o un texto no se lee, no está terminado.

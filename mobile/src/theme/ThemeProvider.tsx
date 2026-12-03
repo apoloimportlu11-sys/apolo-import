@@ -23,6 +23,18 @@ function resolveTheme(choice: ThemeChoice): 'light' | 'dark' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
+function applyTheme(resolved: 'light' | 'dark') {
+  const root = document.documentElement
+  root.dataset.theme = resolved
+  root.style.colorScheme = resolved
+
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) {
+    const color = getComputedStyle(root).getPropertyValue('--ap-theme-color').trim() || (resolved === 'dark' ? '#0e1014' : '#171A20')
+    meta.setAttribute('content', color)
+  }
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [choice, setChoiceState] = useState<ThemeChoice>(() => readChoice())
   const [resolved, setResolved] = useState<'light' | 'dark'>(() => resolveTheme(readChoice()))
@@ -30,7 +42,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const next = resolveTheme(choice)
     setResolved(next)
-    document.documentElement.dataset.theme = next
+    applyTheme(next)
     localStorage.setItem(storageKey, choice)
   }, [choice])
 
@@ -40,7 +52,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const onChange = () => {
       const next = resolveTheme('system')
       setResolved(next)
-      document.documentElement.dataset.theme = next
+      applyTheme(next)
     }
     media.addEventListener('change', onChange)
     return () => media.removeEventListener('change', onChange)

@@ -1,0 +1,24 @@
+---
+description: Rendimiento web — imágenes, JS, 3D lazy y Core Web Vitals
+globs: "{app,components,lib}/**/*.{ts,tsx,js,mjs}"
+alwaysApply: false
+---
+
+# Performance Optimization
+
+## Imágenes y media
+- `next/image` + `sharp` ya disponible. Definir `sizes`; evitar layout shift (width/height o aspect).
+- No importar assets enormes sin comprimir; preferir WebP/AVIF cuando el pipeline lo permita.
+
+## JavaScript
+- Lazy: `next/dynamic` para carousels pesados, 3D, admin-only, festive effects fuera del critical path.
+- No añadir libs (GSAP, Three, Lottie) si Motion/CSS/`model-viewer` bastan.
+- Evitar re-renders: estado local acotado; no levantar context innecesario.
+
+## Runtime
+- Respetar Lenis locks al abrir modales/drawers (`lib/lenis-lock.ts`).
+- Animaciones: `transform`/`opacity`; evitar animar `top/left/width` en scroll handlers calientes.
+- Partículas/festive (`FestiveEffects`, canvas): desactivar o reducir en móvil / reduced-motion.
+
+## SEO técnico
+- Mantener metadata, `JsonLd`, `sitemap.ts`, `robots.ts`. No romper canonicals al rediseñar.

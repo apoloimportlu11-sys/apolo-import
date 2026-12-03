@@ -1,0 +1,24 @@
+---
+description: Motion Design — Motion/Lenis/CSS con propósito y reduced-motion
+globs: "{app,components}/**/*.{ts,tsx,css,module.css}"
+alwaysApply: false
+---
+
+# Motion Design
+
+## Stack actual (preferir antes de instalar)
+- **motion** (`motion/react`) — ya en hero, home, about, carousels.
+- **Lenis** — `components/smooth-scroll.tsx` + `lib/lenis-lock.ts`.
+- **CSS / tw-animate-css** — microtransiciones y keyframes.
+- GSAP / Lottie: solo si Motion/CSS no cubren el caso y con petición explícita de dependencia.
+
+## Principios
+- Motion con propósito: storytelling, feedback, jerarquía. Una secuencia orquestada > muchos fade-ups genéricos.
+- Scroll storytelling: reutilizar patrones de `home/scroll-reveal`, `useScroll`/`useTransform` existentes.
+- Respetar `useReducedMotion()` / `prefers-reduced-motion`: degradar a estático o crossfade corto.
+- En móvil: menos parallax, menos partículas; priorizar 60fps percibidos.
+
+## Patrones OK
+- Reveal al entrar en viewport, hover lift sutil, page transitions ligeras, text/clip reveals, sticky sections.
+## Evitar
+- Animar todo; springs excesivos; scroll-jacking agresivo; loops que distraen del CTA.

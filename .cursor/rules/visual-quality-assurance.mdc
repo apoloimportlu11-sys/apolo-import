@@ -1,0 +1,26 @@
+---
+description: Control de calidad visual — no dar por terminado sin revisión real
+alwaysApply: true
+---
+
+# Visual Quality Assurance
+
+El código que “funciona” no basta. Un diseño no está terminado hasta pasar QA visual.
+
+## Tras implementar UI
+1. Ejecutar o usar preview existente (`npm run dev` en `Apolos/`).
+2. Revisar página en escritorio y móvil (360–390 y ≥1280).
+3. Espaciado, tipografía, alineación, contraste.
+4. Hovers, focus, drawers, menú móvil.
+5. Animaciones: suavidad, reduced-motion, sin jank.
+6. Consola: sin errores/warnings bloqueantes nuevos.
+7. Corregir hallazgos antes del resumen final.
+
+## Honestidad
+- Si hay browser/screenshot tools, usarlos en páginas tocadas.
+- **No afirmar** revisión visual si no se pudo ver la página renderizada.
+- Reportar qué se verificó y qué quedó pendiente.
+
+## Entrega
+Resumen breve: dirección artística, archivos tocados, desktop/móvil, motion/3D usados, riesgos de perf/a11y, siguientes pasos.
+No modificar funcionalidad fuera del objetivo del brief.

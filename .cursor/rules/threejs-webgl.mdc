@@ -1,0 +1,24 @@
+---
+description: Three.js / WebGL / 3D — cuándo usarlo y cómo integrarlo en Apolo
+globs: "{components/**/*3D*,components/**/*3d*,components/ModelViewer*,components/Carousel3D*,components/home/category-models*,public/**/*.{glb,gltf}}"
+alwaysApply: false
+---
+
+# Three.js & WebGL
+
+## Estado actual
+- 3D vía **Google `<model-viewer>`** en `components/ModelViewer3D.tsx` (CDN, lazy).
+- Carrusel CSS 3D: `components/Carousel3D.tsx` (styled-components + perspective).
+- **No** hay Three.js / R3F / Drei instalados aún.
+
+## Política de uso
+- 3D solo donde aporte valor (hero producto, showcase de envase/modelo). No WebGL en cada sección.
+- Preferir `model-viewer` + GLB existentes antes de añadir Three/R3F.
+- Si se necesita escena interactiva avanzada: proponer `three` + `@react-three/fiber` + `@react-three/drei` y esperar OK (no instalar sin petición).
+- Carga diferida: dynamic import / script on demand; fallback imagen 2D si falla o en low-power.
+- Pausar `auto-rotate` y animaciones pesadas con `prefers-reduced-motion` o fuera de viewport.
+
+## Calidad
+- Iluminación/exposición legibles; sombras suaves; touch-action correcto en móvil.
+- Presupuesto: un viewer 3D activo visible a la vez cuando sea posible.
+- No bloquear LCP: poster/imagen estática primero.
