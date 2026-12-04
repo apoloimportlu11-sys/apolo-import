@@ -157,11 +157,18 @@ export default function RootLayout({
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Radio+Canada+Big:wght@400;500;600;700&family=Red+Hat+Text:wght@500;600;700&display=swap"
+          rel="stylesheet"
+        />
         <Script id="apolo-theme" strategy="beforeInteractive">
-          {`(function(){try{var p=location.pathname;if(p==="/admin"||p.indexOf("/admin/")===0)return;var t=localStorage.getItem("apolo-theme")||"dark";var dark=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.remove("light","dark");document.documentElement.classList.add(dark?"dark":"light");document.documentElement.style.colorScheme=dark?"dark":"light";}catch(e){}})();`}
+          {`(function(){try{var p=location.pathname;if(p==="/admin"||p.indexOf("/admin/")===0||p==="/logistica"||p.indexOf("/logistica/")===0)return;var t=localStorage.getItem("apolo-theme")||"dark";var dark=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.remove("light","dark");document.documentElement.classList.add(dark?"dark":"light");document.documentElement.style.colorScheme=dark?"dark":"light";}catch(e){}})();`}
         </Script>
         <Script id="apolo-admin-theme" strategy="beforeInteractive">
           {`(function(){try{var p=location.pathname;if(!(p==="/admin"||p.indexOf("/admin/")===0))return;var t=localStorage.getItem("apolo-admin-theme")||"light";var dark=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.remove("admin-tone-light","admin-tone-dark");document.documentElement.classList.add(dark?"admin-tone-dark":"admin-tone-light");document.documentElement.setAttribute("data-admin-theme",t);document.documentElement.style.colorScheme=dark?"dark":"light";}catch(e){}})();`}
+        </Script>
+        <Script id="apolo-logistica-theme" strategy="beforeInteractive">
+          {`(function(){try{var p=location.pathname;if(!(p==="/logistica"||p.indexOf("/logistica/")===0))return;var t=localStorage.getItem("apolo-logistica-theme")||"light";var dark=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.remove("logistica-tone-light","logistica-tone-dark","admin-tone-light","admin-tone-dark");document.documentElement.classList.add(dark?"logistica-tone-dark":"logistica-tone-light");document.documentElement.classList.add(dark?"dark":"light");document.documentElement.setAttribute("data-logistica-theme",t);document.documentElement.style.colorScheme=dark?"dark":"light";}catch(e){}})();`}
         </Script>
       </head>
       <body className={`${inter.className} font-sans antialiased bg-background text-foreground`} suppressHydrationWarning>

@@ -4,11 +4,24 @@ import { cookies } from "next/headers";
 import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase-env";
 import { resolveStaffRole } from "@/lib/admin-role";
 import { defaultAdminPath } from "@/lib/admin-permissions";
+import {
+  defaultLogisticsPath,
+  isLogisticsRole,
+} from "@/lib/logistics-access";
+
+function safeLogisticsNext(raw: string | null): string | null {
+  if (!raw) return null;
+  if (!raw.startsWith("/logistica")) return null;
+  if (raw.startsWith("//")) return null;
+  if (raw.startsWith("/logistica/login")) return null;
+  return raw;
+}
 
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get("code");
   const origin = requestUrl.origin;
+  const logisticsNext = safeLogisticsNext(requestUrl.searchParams.get("next"));
 
   if (code) {
     const cookieStore = await cookies();
@@ -66,9 +79,16 @@ export async function GET(request: Request) {
       }
 
       const staffRole = await resolveStaffRole(supabase, user);
-      const redirectDestination = staffRole
-        ? `${origin}${defaultAdminPath(staffRole)}`
-        : `${origin}/`;
+      let redirectDestination = `${origin}/`;
+      if (staffRole && logisticsNext && isLogisticsRole(staffRole)) {
+        const dest =
+          logisticsNext === "/logistica" || logisticsNext === "/logistica/"
+            ? defaultLogisticsPath(staffRole)
+            : logisticsNext;
+        redirectDestination = `${origin}${dest}`;
+      } else if (staffRole) {
+        redirectDestination = `${origin}${defaultAdminPath(staffRole)}`;
+      }
       const response = NextResponse.redirect(redirectDestination);
 
       const maxAge = data.session.expires_at

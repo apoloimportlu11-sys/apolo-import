@@ -5,7 +5,10 @@ import { usePathname } from "next/navigation";
 
 export default function ImageProtection() {
   const pathname = usePathname();
-  const isAdmin = pathname?.startsWith("/admin") || pathname?.startsWith("/admin-login");
+  const isAdmin =
+    pathname?.startsWith("/admin") ||
+    pathname?.startsWith("/admin-login") ||
+    pathname?.startsWith("/logistica");
 
   useEffect(() => {
     // Si estamos en cualquier ruta de administración, no restringir nada

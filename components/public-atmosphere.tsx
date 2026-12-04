@@ -36,7 +36,11 @@ function canAnimate() {
 
 export function PublicAtmosphere() {
   const pathname = usePathname();
-  const admin = Boolean(pathname?.startsWith("/admin") || pathname?.startsWith("/admin-login"));
+  const admin = Boolean(
+    pathname?.startsWith("/admin") ||
+      pathname?.startsWith("/admin-login") ||
+      pathname?.startsWith("/logistica")
+  );
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reduce = useReducedMotion();
   const [allowParallax, setAllowParallax] = useState(false);

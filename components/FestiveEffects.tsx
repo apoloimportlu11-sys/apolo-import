@@ -53,6 +53,9 @@ function FestiveEffectsInternal({ disabled = false }: { disabled?: boolean }) {
 
 export default function FestiveEffects() {
   const pathname = usePathname();
-  const isAdmin = pathname?.startsWith("/admin") || pathname?.startsWith("/admin-login");
-  return <FestiveEffectsInternal disabled={Boolean(isAdmin)} />;
+  const isInternal =
+    pathname?.startsWith("/admin") ||
+    pathname?.startsWith("/admin-login") ||
+    pathname?.startsWith("/logistica");
+  return <FestiveEffectsInternal disabled={Boolean(isInternal)} />;
 }

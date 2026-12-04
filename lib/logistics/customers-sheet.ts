@@ -1,4 +1,5 @@
 import type { CustomerSheetFields, CrmCustomer } from "@/lib/logistics/customers";
+import { sheetExtraToStringMap } from "@/lib/logistics/customers";
 
 export type BuiltinSheetKey =
   | "name"
@@ -112,7 +113,7 @@ export function saveColumnConfig(columns: SheetColumn[], visibleIds: string[]) {
 }
 
 export function customerToSheetFields(row: CrmCustomer): CustomerSheetFields {
-  const extra = { ...(row.sheet_extra || {}) };
+  const extra = sheetExtraToStringMap(row.sheet_extra);
   // Compat: zona antigua en sheet_extra
   const zoneFromExtra = extra.zone || extra.zona || "";
   if (extra.zone) delete extra.zone;

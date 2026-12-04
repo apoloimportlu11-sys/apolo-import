@@ -103,7 +103,9 @@ export function BusinessSettingsProvider({ children }: { children: React.ReactNo
   const applyThemeColors = useCallback((s: BusinessSettings) => {
     if (typeof document !== "undefined" && s) {
       const root = document.documentElement;
-      const isAdminRoute = window.location.pathname.startsWith("/admin");
+      const path = window.location.pathname;
+      const isAdminRoute =
+        path.startsWith("/admin") || path.startsWith("/logistica");
 
       const cmsColorVars = [
         "--primary",

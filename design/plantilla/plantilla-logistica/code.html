@@ -1,0 +1,1012 @@
+<!DOCTYPE html><html lang="es"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard Principal — APOLO LOGÍSTICA</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'apolo-navy': '#0B1F3A',
+        'apolo-red': '#BB001D',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0B1F3A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D6E3FF',
+        'light-on-primary-container': '#071C36',
+        'light-secondary': '#BB001D',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFDAD7',
+        'light-on-secondary-container': '#68000B',
+        'light-tertiary': '#364764',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#ECF1FF',
+        'light-on-tertiary-container': '#1F314D',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F6F8',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#F5F6F8',
+        'light-surface-dim': '#DBD9DC',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F8FAFC',
+        'light-surface-container': '#EFF1F5',
+        'light-surface-container-high': '#E4E7EC',
+        'light-surface-container-highest': '#D8DCE3',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E1E2EA',
+        'light-on-surface-variant': '#44474D',
+        'light-outline': '#75777E',
+        'light-outline-variant': '#C4C6CE',
+        'light-inverse-surface': '#0B1F3A',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B5C7EA',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#B5C7EA',
+        'dark-on-primary': '#1F314D',
+        'dark-primary-container': '#0B1F3A',
+        'dark-on-primary-container': '#D6E3FF',
+        'dark-secondary': '#FFB3AE',
+        'dark-on-secondary': '#68000B',
+        'dark-secondary-container': '#BB001D',
+        'dark-on-secondary-container': '#FFDAD7',
+        'dark-tertiary': '#9AACCE',
+        'dark-on-tertiary': '#1F314D',
+        'dark-tertiary-container': '#364764',
+        'dark-on-tertiary-container': '#ECF1FF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#0D1117',
+        'dark-on-background': '#E4E2E5',
+        'dark-surface': '#0D1117',
+        'dark-surface-dim': '#0D1117',
+        'dark-surface-bright': '#292A2C',
+        'dark-surface-container-lowest': '#080B0F',
+        'dark-surface-container-low': '#151B24',
+        'dark-surface-container': '#1B222D',
+        'dark-surface-container-high': '#232B38',
+        'dark-surface-container-highest': '#2C3646',
+        'dark-on-surface': '#E4E2E5',
+        'dark-surface-variant': '#44474D',
+        'dark-on-surface-variant': '#C4C6CE',
+        'dark-outline': '#8E9098',
+        'dark-outline-variant': '#44474D',
+        'dark-inverse-surface': '#E4E2E5',
+        'dark-inverse-on-surface': '#1B1B1E',
+        'dark-inverse-primary': '#0B1F3A',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'title': ['"Red Hat Text"', 'sans-serif'],
+        'body': ['"Radio Canada Big"', 'sans-serif'],
+        'label': ['"Radio Canada Big"', 'sans-serif'],
+        'mono': ['"Fira Code"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&amp;family=Radio+Canada+Big:wght@400;500;600;700&amp;family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Sidebar Independiente (Escritorio) -->
+    <aside class="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 min-h-[1024px] bg-light-primary text-light-on-primary border-r border-light-outline-variant" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <!-- Marca Apolo Logística -->
+      <div class="px-5 py-4 border-b border-light-tertiary flex items-center gap-3">
+        <div class="w-9 h-9 rounded-md bg-light-secondary flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5 text-light-on-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2L3 20h4.5l4.5-9.5L16.5 20H21L12 2z"></path>
+            <path d="M7.5 15h9"></path>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <p class="font-headline text-title-md text-light-on-primary tracking-tight" data-design-text-token="title-md">APOLO LOGÍSTICA</p>
+          <p class="font-body text-body-sm text-light-inverse-primary" data-design-text-token="body-sm">Apolo Lubricantes</p>
+        </div>
+      </div>
+
+      <!-- Selector de Rol -->
+      <div class="px-4 py-3 border-b border-light-tertiary">
+        <label for="role-select" class="block font-label text-label-sm text-light-inverse-primary uppercase mb-1" data-design-text-token="label-sm">Vista de rol</label>
+        <select id="role-select" class="w-full rounded bg-light-tertiary text-light-on-tertiary border-0 font-body text-body-sm py-1.5 px-2.5 focus:ring-2 focus:ring-light-secondary">
+          <option value="supervisor" selected>Supervisor de Zona</option>
+          <option value="admin">Administrador Global</option>
+          <option value="vendedor">Vendedor en Campo</option>
+        </select>
+      </div>
+
+      <!-- Navegación Principal (12 módulos) -->
+      <nav aria-label="Navegación principal" class="flex-1 px-3 py-4 flex flex-col gap-1 overflow-y-auto">
+        <a href="#dashboard" class="flex items-center justify-between gap-3 px-3 py-2 rounded bg-light-secondary text-light-on-secondary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Dashboard</span>
+          </span>
+        </a>
+
+        <a href="#mapa-en-vivo" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="map-pinned" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Mapa en vivo</span>
+          </span>
+          <span class="w-2 h-2 rounded-full bg-success" aria-label="GPS activo"></span>
+        </a>
+
+        <a href="#vendedores" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="users" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Vendedores</span>
+          </span>
+        </a>
+
+        <a href="#establecimientos" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="store" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Establecimientos</span>
+          </span>
+        </a>
+
+        <a href="#rutas-comerciales" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="route" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Rutas comerciales</span>
+          </span>
+        </a>
+
+        <a href="#visitas" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="clipboard-check" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Visitas</span>
+          </span>
+        </a>
+
+        <a href="#planificacion" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="list-todo" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Planificación</span>
+          </span>
+        </a>
+
+        <a href="#calendario" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="calendar-days" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Calendario</span>
+          </span>
+        </a>
+
+        <a href="#incidencias" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Incidencias</span>
+          </span>
+          <!-- COMPONENT: badge-numeric -->
+          <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-light-secondary text-light-on-secondary tabular-nums">
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">7</span>
+          </span>
+        </a>
+
+        <a href="#reportes" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="bar-chart-3" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Reportes y estadísticas</span>
+          </span>
+        </a>
+
+        <a href="#notificaciones" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="bell" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Notificaciones</span>
+          </span>
+          <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-light-tertiary text-light-on-tertiary tabular-nums">
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">3</span>
+          </span>
+        </a>
+
+        <a href="#configuracion" class="flex items-center justify-between gap-3 px-3 py-2 rounded text-light-inverse-on-surface hover:bg-light-tertiary transition-colors duration-state-change">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="settings" class="w-4 h-4 shrink-0"></i>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Configuración</span>
+          </span>
+        </a>
+      </nav>
+
+      <!-- Estado de Sincronización GPS -->
+      <div class="p-4 border-t border-light-tertiary flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-success"></span>
+          <span class="font-body text-body-sm text-light-inverse-primary" data-design-text-token="body-sm">Telemetría activa</span>
+        </div>
+        <span class="font-mono text-mono-sm text-light-inverse-primary tabular-nums" data-design-text-token="mono-sm">08:09</span>
+      </div>
+    </aside>
+
+    <!-- Contenedor Principal -->
+    <div class="flex-1 flex flex-col min-w-0 pb-24 lg:pb-0">
+
+      <!-- Barra Superior Global -->
+      <header class="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant px-4 lg:px-6 py-3 flex items-center justify-between gap-4">
+        <!-- Marca Móvil + Buscador Global -->
+        <div class="flex items-center gap-3 flex-1 max-w-xl">
+          <div class="lg:hidden w-8 h-8 rounded bg-light-secondary flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4 text-light-on-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M12 2L3 20h4.5l4.5-9.5L16.5 20H21L12 2z"></path>
+            </svg>
+          </div>
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input type="search" aria-label="Buscador global" placeholder="Buscar vendedor, establecimiento, ruta o placa..." class="w-full pl-9 pr-12 py-2 rounded bg-light-surface-container-low border border-light-outline-variant font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:bg-light-surface-container-lowest focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+            <span class="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-light-surface-container text-light-on-surface-variant font-mono text-mono-sm absolute right-2.5 top-1/2 -translate-y-1/2">⌘K</span>
+          </div>
+        </div>
+
+        <!-- Selector de Sucursal/Zona + Perfil -->
+        <div class="flex items-center gap-3">
+          <div class="hidden md:flex items-center gap-2 bg-light-surface-container-low border border-light-outline-variant rounded px-3 py-1.5">
+            <i data-lucide="building-2" class="w-4 h-4 text-light-primary shrink-0"></i>
+            <select aria-label="Selector de sucursal o zona" class="bg-transparent border-0 p-0 pr-6 font-label text-label-lg text-light-on-surface focus:ring-0">
+              <option value="all">Todas las zonas (6)</option>
+              <option value="norte">Sucursal Norte</option>
+              <option value="centro">Sucursal Centro</option>
+              <option value="bajio">Sucursal Bajío</option>
+              <option value="sur">Sucursal Sur</option>
+            </select>
+          </div>
+
+          <!-- Notificaciones -->
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Notificaciones pendientes" class="relative inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change">
+            <i data-lucide="bell" class="w-4 h-4"></i>
+            <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-light-secondary border-2 border-light-surface-container-lowest"></span>
+          </button>
+
+          <!-- Perfil de Usuario -->
+          <div class="flex items-center gap-2.5 pl-2 border-l border-light-outline-variant">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDkTZbErnw15-K9BVuRI9DiRlABZ-h-XLfX91lIrCVe9x5eaJbomU3XfUEMTvz--yQuhS964lG07O9TlC6jDiI_hzhsy3C-DU65Yq8S0DDJqFOYdfEUxXRh6eiDP3vLNMpdY2tvmIVLIV2G96Ifvlwv8xzekCT1CqkSysymfo2khz6WbZjBjaUBPVZbi2idrcxK3gdFvuwruw9OHlDjiEQprupy8NqrlUXWdReMhucF5euk1rgIdnkd8cOp1w" alt="Ing. Alejandro Vega" class="w-8 h-8 rounded-full object-cover border border-light-outline-variant shrink-0">
+            <div class="hidden sm:block text-left">
+              <p class="font-label text-label-lg text-light-on-surface leading-tight" data-design-text-token="label-lg">Alejandro Vega</p>
+              <p class="font-body text-body-sm text-light-on-surface-variant leading-tight" data-design-text-token="body-sm">Supervisor de Operaciones</p>
+            </div>
+            <i data-lucide="chevron-down" class="hidden sm:block w-4 h-4 text-light-on-surface-variant"></i>
+          </div>
+        </div>
+      </header>
+
+      <!-- Área de Contenido Principal -->
+      <main class="flex-1 p-4 lg:p-6 flex flex-col gap-6 max-w-[1600px] w-full mx-auto">
+
+        <!-- Encabezado de Módulo y Filtros Operativos -->
+        <section class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <h1 class="font-headline text-headline-lg text-light-on-surface" data-design-text-token="headline-lg">Centro de Control Logístico y Comercial</h1>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container shrink-0 whitespace-nowrap">
+                <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
+                <span class="font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm">En operación</span>
+              </span>
+            </div>
+            <p class="font-body text-body-md text-light-on-surface-variant mt-1" data-design-text-token="body-md">
+              Supervisión en tiempo real de rutas comerciales, visitas en campo y cobertura de establecimientos.
+            </p>
+          </div>
+
+          <!-- Filtros (Fecha, Vendedor, Zona) + Acciones -->
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div class="inline-flex items-center gap-2 bg-light-surface-container-lowest border border-light-outline-variant rounded px-3 py-2">
+              <i data-lucide="calendar" class="w-4 h-4 text-light-on-surface-variant"></i>
+              <select aria-label="Filtrar por fecha" class="bg-transparent border-0 p-0 pr-6 font-body text-body-sm text-light-on-surface focus:ring-0">
+                <option>Hoy · 04/12/2026</option>
+                <option>Ayer · 03/12/2026</option>
+                <option>Últimos 7 días</option>
+                <option>Mes en curso</option>
+              </select>
+            </div>
+
+            <div class="inline-flex items-center gap-2 bg-light-surface-container-lowest border border-light-outline-variant rounded px-3 py-2">
+              <i data-lucide="user-check" class="w-4 h-4 text-light-on-surface-variant"></i>
+              <select aria-label="Filtrar por vendedor" class="bg-transparent border-0 p-0 pr-6 font-body text-body-sm text-light-on-surface focus:ring-0">
+                <option>Todos los vendedores (54)</option>
+                <option>Roberto Salgado</option>
+                <option>Mariana Paredes</option>
+                <option>Carlos Mendoza</option>
+              </select>
+            </div>
+
+            <div class="inline-flex items-center gap-2 bg-light-surface-container-lowest border border-light-outline-variant rounded px-3 py-2">
+              <i data-lucide="map" class="w-4 h-4 text-light-on-surface-variant"></i>
+              <select aria-label="Filtrar por zona" class="bg-transparent border-0 p-0 pr-6 font-body text-body-sm text-light-on-surface focus:ring-0">
+                <option>Todas las zonas</option>
+                <option>Zona Norte</option>
+                <option>Zona Centro</option>
+                <option>Zona Bajío</option>
+                <option>Zona Sur</option>
+              </select>
+            </div>
+
+            <!-- COMPONENT: button-with-icon -->
+            <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-secondary text-light-on-secondary hover:opacity-90 transition-colors duration-state-change">
+              <i data-lucide="plus" class="w-4 h-4" aria-hidden="true"></i>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Programar visita</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Grid de 10 Indicadores Operativos (KPIs) -->
+        <section aria-label="Indicadores clave de operación" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+
+          <!-- 1. Vendedores activos -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-2">
+            <header class="flex items-center justify-between gap-1.5">
+              <h2 class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Vendedores activos</h2>
+              <i data-lucide="users" class="w-4 h-4 text-light-primary shrink-0"></i>
+            </header>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">48<span class="text-body-md text-light-on-surface-variant font-body">/54</span></span>
+              <span class="font-body text-body-sm text-success tabular-nums" data-design-text-token="body-sm">88.9%</span>
+            </div>
+          </article>
+
+          <!-- 2. Vendedores en ruta -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-2">
+            <header class="flex items-center justify-between gap-1.5">
+              <h2 class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">En ruta ahora</h2>
+              <i data-lucide="navigation" class="w-4 h-4 text-success shrink-0"></i>
+            </header>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">39</span>
+              <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">9 en pausa</span>
+            </div>
+          </article>
+
+          <!-- 3. Visitas programadas -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-2">
+            <header class="flex items-center justify-between gap-1.5">
+              <h2 class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Visitas programadas</h2>
+              <i data-lucide="calendar-check" class="w-4 h-4 text-light-primary shrink-0"></i>
+            </header>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">420</span>
+              <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">Jornada hoy</span>
+            </div>
+          </article>
+
+          <!-- 4. Visitas completadas -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-2">
+            <header class="flex items-center justify-between gap-1.5">
+              <h2 class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Visitas completadas</h2>
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-success shrink-0"></i>
+            </header>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">312</span>
+              <span class="font-body text-body-sm text-success tabular-nums" data-design-text-token="body-sm">+8.4%</span>
+            </div>
+          </article>
+
+          <!-- 5. Visitas pendientes -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-2">
+            <header class="flex items-center justify-between gap-1.5">
+              <h2 class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Visitas pendientes</h2>
+              <i data-lucide="clock" class="w-4 h-4 text-warning shrink-0"></i>
+            </header>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">94</span>
+              <span class="font-body text-body-sm text-warning tabular-nums" data-design-text-token="body-sm">22.4%</span>
+            </div>
+          </article>
+
+          <!-- 6. Visitas fallidas -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-2">
+            <header class="flex items-center justify-between gap-1.5">
+              <h2 class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Visitas fallidas</h2>
+              <i data-lucide="x-circle" class="w-4 h-4 text-light-error shrink-0"></i>
+            </header>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-headline-lg text-light-error tabular-nums" data-design-text-token="headline-lg">14</span>
+              <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">3.3% tasa</span>
+            </div>
+          </article>
+
+          <!-- 7. Establecimientos registrados -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-2">
+            <header class="flex items-center justify-between gap-1.5">
+              <h2 class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Establecimientos</h2>
+              <i data-lucide="store" class="w-4 h-4 text-light-primary shrink-0"></i>
+            </header>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">1,284</span>
+              <span class="font-body text-body-sm text-success tabular-nums" data-design-text-token="body-sm">+12 nuevos</span>
+            </div>
+          </article>
+
+          <!-- 8. Establecimientos sin visitar -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-2">
+            <header class="flex items-center justify-between gap-1.5">
+              <h2 class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Sin visitar (30d)</h2>
+              <i data-lucide="map-pin-off" class="w-4 h-4 text-warning shrink-0"></i>
+            </header>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">67</span>
+              <span class="font-body text-body-sm text-warning tabular-nums" data-design-text-token="body-sm">Foco</span>
+            </div>
+          </article>
+
+          <!-- 9. Cumplimiento de rutas -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-2">
+            <header class="flex items-center justify-between gap-1.5">
+              <h2 class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Cumplimiento rutas</h2>
+              <i data-lucide="route" class="w-4 h-4 text-success shrink-0"></i>
+            </header>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">87.4%</span>
+              <span class="font-body text-body-sm text-success tabular-nums" data-design-text-token="body-sm">+3.2%</span>
+            </div>
+          </article>
+
+          <!-- 10. Productividad comercial -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-2">
+            <header class="flex items-center justify-between gap-1.5">
+              <h2 class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Productividad</h2>
+              <i data-lucide="trending-up" class="w-4 h-4 text-light-secondary shrink-0"></i>
+            </header>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">91.8%</span>
+              <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">7.8 vis/día</span>
+            </div>
+          </article>
+        </section>
+
+        <!-- Bloque Principal: Mapa Geográfico (8 cols) + Alertas y Resumen (4 cols) -->
+        <section class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+
+          <!-- Columna Izquierda/Centro (8 cols) -->
+          <div class="xl:col-span-8 flex flex-col gap-6">
+
+            <!-- Mapa Geográfico con Vendedores y Establecimientos -->
+            <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden flex flex-col">
+              <header class="px-4 py-3 border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                  <i data-lucide="map-pinned" class="w-4 h-4 text-light-secondary"></i>
+                  <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Mapa Operativo de Campo</h2>
+                  <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">48 unidades · 142 paradas hoy</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" class="px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm">Vendedores (48)</button>
+                  <button type="button" class="px-2.5 py-1 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm hover:bg-light-surface-container-high">Establecimientos</button>
+                  <button type="button" class="px-2.5 py-1 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm hover:bg-light-surface-container-high">Rutas</button>
+                  <a href="#mapa-en-vivo" class="ml-2 font-label text-label-lg text-light-secondary hover:underline flex items-center gap-1">
+                    <span data-design-text-token="label-lg">Ampliar mapa</span>
+                    <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+                  </a>
+                </div>
+              </header>
+
+              <!-- Lienzo de Mapa Táctico SVG -->
+              <div class="relative bg-light-surface-container-low h-[360px] w-full overflow-hidden">
+                <svg class="w-full h-full" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid slice" aria-label="Mapa geográfico de vendedores y establecimientos">
+                  <!-- Fondo urbano y zonas -->
+                  <rect width="900" height="360" fill="#EFF1F5"></rect>
+                  <!-- Cuadrantes de zona -->
+                  <path d="M0 120 H900 M0 240 H900 M220 0 V360 M480 0 V360 M720 0 V360" stroke="#E1E2EA" stroke-width="1"></path>
+                  <!-- Autopistas principales -->
+                  <path d="M-20 290 C 160 270, 260 190, 460 180 C 640 170, 760 110, 920 75" stroke="#FFFFFF" stroke-width="10" fill="none"></path>
+                  <path d="M-20 290 C 160 270, 260 190, 460 180 C 640 170, 760 110, 920 75" stroke="#C4C6CE" stroke-width="1.5" fill="none"></path>
+                  <path d="M180 -10 C 210 110, 320 210, 430 370" stroke="#FFFFFF" stroke-width="8" fill="none"></path>
+                  <path d="M180 -10 C 210 110, 320 210, 430 370" stroke="#C4C6CE" stroke-width="1.5" fill="none"></path>
+                  <path d="M620 -10 C 600 130, 560 240, 650 370" stroke="#FFFFFF" stroke-width="7" fill="none"></path>
+
+                  <!-- Ruta planificada (punteada azul marino) -->
+                  <path d="M160 230 L270 195 L380 155 L460 180 L570 140" stroke="#0B1F3A" stroke-width="2.5" stroke-dasharray="6 5" fill="none"></path>
+                  <!-- Recorrido real realizado (sólido verde) -->
+                  <path d="M160 230 L270 195 L380 155" stroke="#15803D" stroke-width="3" fill="none"></path>
+
+                  <!-- Etiquetas de Zonas -->
+                  <text x="36" y="34" fill="#75777E" font-family="Radio Canada Big, sans-serif" font-size="11" font-weight="600">ZONA NORTE</text>
+                  <text x="505" y="34" fill="#75777E" font-family="Radio Canada Big, sans-serif" font-size="11" font-weight="600">ZONA BAJÍO</text>
+                  <text x="36" y="340" fill="#75777E" font-family="Radio Canada Big, sans-serif" font-size="11" font-weight="600">ZONA CENTRO</text>
+                  <text x="740" y="340" fill="#75777E" font-family="Radio Canada Big, sans-serif" font-size="11" font-weight="600">ZONA SUR</text>
+
+                  <!-- Establecimientos (marcadores cuadrados pequeños) -->
+                  <g>
+                    <rect x="154" y="224" width="12" height="12" rx="3" fill="#0B1F3A" stroke="#FFFFFF" stroke-width="2"></rect>
+                    <rect x="264" y="189" width="12" height="12" rx="3" fill="#15803D" stroke="#FFFFFF" stroke-width="2"></rect>
+                    <rect x="454" y="174" width="12" height="12" rx="3" fill="#FFFFFF" stroke="#0B1F3A" stroke-width="2.5"></rect>
+                    <rect x="564" y="134" width="12" height="12" rx="3" fill="#FFFFFF" stroke="#0B1F3A" stroke-width="2.5"></rect>
+                    <rect x="704" y="96" width="12" height="12" rx="3" fill="#B45309" stroke="#FFFFFF" stroke-width="2"></rect>
+                  </g>
+
+                  <!-- Vendedor Activo en Vivo 1 (Roberto Salgado) -->
+                  <g transform="translate(380,155)">
+                    <circle r="18" fill="#15803D" fill-opacity="0.16"></circle>
+                    <circle r="11" fill="#15803D" stroke="#FFFFFF" stroke-width="2.5"></circle>
+                    <text y="3.5" text-anchor="middle" fill="#FFFFFF" font-family="Radio Canada Big, sans-serif" font-size="9" font-weight="700">RS</text>
+                  </g>
+
+                  <!-- Vendedor Activo en Vivo 2 (Mariana Paredes) -->
+                  <g transform="translate(615,215)">
+                    <circle r="18" fill="#15803D" fill-opacity="0.16"></circle>
+                    <circle r="11" fill="#15803D" stroke="#FFFFFF" stroke-width="2.5"></circle>
+                    <text y="3.5" text-anchor="middle" fill="#FFFFFF" font-family="Radio Canada Big, sans-serif" font-size="9" font-weight="700">MP</text>
+                  </g>
+
+                  <!-- Vendedor Inactivo / Retraso (Carlos Mendoza) -->
+                  <g transform="translate(290,275)">
+                    <circle r="11" fill="#B45309" stroke="#FFFFFF" stroke-width="2.5"></circle>
+                    <text y="3.5" text-anchor="middle" fill="#FFFFFF" font-family="Radio Canada Big, sans-serif" font-size="9" font-weight="700">CM</text>
+                  </g>
+
+                  <!-- Vendedor Sin Conexión — Última Ubicación Conocida (Jorge Larios) -->
+                  <g transform="translate(765,165)">
+                    <circle r="15" fill="none" stroke="#75777E" stroke-width="1.5" stroke-dasharray="3 2"></circle>
+                    <circle r="11" fill="#75777E" stroke="#FFFFFF" stroke-width="2"></circle>
+                    <text y="3.5" text-anchor="middle" fill="#FFFFFF" font-family="Radio Canada Big, sans-serif" font-size="9" font-weight="700">JL</text>
+                  </g>
+                </svg>
+
+                <!-- Tarjeta flotante de Vendedor/Establecimiento seleccionado -->
+                <div class="absolute top-3 left-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3 w-72">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <p class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Roberto Salgado · AP-14</p>
+                      <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">GPS en vivo · Hace 14 seg</p>
+                    </div>
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">En ruta</span>
+                  </div>
+                  <div class="mt-2 pt-2 border-t border-light-outline-variant flex items-center justify-between text-body-sm">
+                    <span class="text-light-on-surface-variant">Próxima parada:</span>
+                    <span class="font-label text-light-on-surface">Refaccionaria Guzmán</span>
+                  </div>
+                </div>
+
+                <!-- Leyenda estricta: GPS en vivo vs Última ubicación conocida -->
+                <div class="absolute bottom-3 left-3 right-3 sm:right-auto bg-light-surface-container-lowest border border-light-outline-variant rounded px-3 py-2 flex flex-wrap items-center gap-4">
+                  <span class="inline-flex items-center gap-1.5 font-body text-body-sm text-light-on-surface">
+                    <span class="w-2.5 h-2.5 rounded-full bg-success"></span>
+                    GPS en vivo
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 font-body text-body-sm text-light-on-surface">
+                    <span class="w-2.5 h-2.5 rounded-full bg-warning"></span>
+                    Inactivo / Retraso
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 font-body text-body-sm text-light-on-surface">
+                    <span class="w-2.5 h-2.5 rounded-full border border-dashed border-light-outline bg-light-outline"></span>
+                    Última ubicación conocida (sin señal)
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 font-body text-body-sm text-light-on-surface">
+                    <span class="w-2.5 h-2.5 rounded-sm border-2 border-light-primary bg-light-surface-container-lowest"></span>
+                    Establecimiento
+                  </span>
+                </div>
+              </div>
+            </article>
+
+            <!-- Gráficos: Visitas por Día + Productividad Semanal -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+              <!-- Gráfico de Visitas por Día -->
+              <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4 flex flex-col gap-4">
+                <header class="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Visitas por día</h3>
+                    <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Programadas vs Completadas (semana actual)</p>
+                  </div>
+                  <div class="flex items-center gap-3 font-body text-body-sm">
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-light-primary"></span>Completadas</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-light-outline-variant"></span>Meta</span>
+                  </div>
+                </header>
+                <div class="w-full">
+                  <svg viewBox="0 0 380 150" class="w-full h-36" aria-label="Gráfico de barras de visitas por día">
+                    <!-- Líneas guía -->
+                    <line x1="30" y1="20" x2="370" y2="20" stroke="#E4E7EC" stroke-dasharray="3 3"></line>
+                    <line x1="30" y1="60" x2="370" y2="60" stroke="#E4E7EC" stroke-dasharray="3 3"></line>
+                    <line x1="30" y1="100" x2="370" y2="100" stroke="#E4E7EC" stroke-dasharray="3 3"></line>
+                    <line x1="30" y1="125" x2="370" y2="125" stroke="#C4C6CE"></line>
+                    <!-- Etiquetas eje Y -->
+                    <text x="24" y="24" text-anchor="end" fill="#75777E" font-family="Fira Code" font-size="9">450</text>
+                    <text x="24" y="64" text-anchor="end" fill="#75777E" font-family="Fira Code" font-size="9">300</text>
+                    <text x="24" y="104" text-anchor="end" fill="#75777E" font-family="Fira Code" font-size="9">150</text>
+                    <!-- Barras Lun-Sáb -->
+                    <rect x="48" y="34" width="16" height="91" rx="2" fill="#E1E2EA"></rect><rect x="66" y="42" width="16" height="83" rx="2" fill="#0B1F3A"></rect>
+                    <rect x="102" y="30" width="16" height="95" rx="2" fill="#E1E2EA"></rect><rect x="120" y="36" width="16" height="89" rx="2" fill="#0B1F3A"></rect>
+                    <rect x="156" y="34" width="16" height="91" rx="2" fill="#E1E2EA"></rect><rect x="174" y="45" width="16" height="80" rx="2" fill="#0B1F3A"></rect>
+                    <rect x="210" y="28" width="16" height="97" rx="2" fill="#E1E2EA"></rect><rect x="228" y="34" width="16" height="91" rx="2" fill="#0B1F3A"></rect>
+                    <rect x="264" y="26" width="16" height="99" rx="2" fill="#E1E2EA"></rect><rect x="282" y="54" width="16" height="71" rx="2" fill="#BB001D"></rect>
+                    <rect x="318" y="68" width="16" height="57" rx="2" fill="#E1E2EA"></rect><rect x="336" y="75" width="16" height="50" rx="2" fill="#0B1F3A"></rect>
+                    <!-- Etiquetas eje X -->
+                    <text x="65" y="142" text-anchor="middle" fill="#44474D" font-family="Radio Canada Big" font-size="10">Lun</text>
+                    <text x="119" y="142" text-anchor="middle" fill="#44474D" font-family="Radio Canada Big" font-size="10">Mar</text>
+                    <text x="173" y="142" text-anchor="middle" fill="#44474D" font-family="Radio Canada Big" font-size="10">Mié</text>
+                    <text x="227" y="142" text-anchor="middle" fill="#44474D" font-family="Radio Canada Big" font-size="10">Jue</text>
+                    <text x="281" y="142" text-anchor="middle" fill="#BB001D" font-family="Radio Canada Big" font-size="10" font-weight="700">Hoy</text>
+                    <text x="335" y="142" text-anchor="middle" fill="#44474D" font-family="Radio Canada Big" font-size="10">Sáb</text>
+                  </svg>
+                </div>
+              </article>
+
+              <!-- Comparación de Productividad Semanal -->
+              <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4 flex flex-col gap-4">
+                <header class="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Productividad semanal</h3>
+                    <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Semana actual (91.8%) vs anterior (86.4%)</p>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm tabular-nums">+5.4 pts</span>
+                </header>
+                <div class="w-full">
+                  <svg viewBox="0 0 380 150" class="w-full h-36" aria-label="Gráfico de líneas de productividad semanal">
+                    <line x1="30" y1="25" x2="370" y2="25" stroke="#E4E7EC" stroke-dasharray="3 3"></line>
+                    <line x1="30" y1="65" x2="370" y2="65" stroke="#E4E7EC" stroke-dasharray="3 3"></line>
+                    <line x1="30" y1="105" x2="370" y2="105" stroke="#E4E7EC" stroke-dasharray="3 3"></line>
+                    <line x1="30" y1="125" x2="370" y2="125" stroke="#C4C6CE"></line>
+                    <text x="24" y="29" text-anchor="end" fill="#75777E" font-family="Fira Code" font-size="9">100%</text>
+                    <text x="24" y="69" text-anchor="end" fill="#75777E" font-family="Fira Code" font-size="9">80%</text>
+                    <text x="24" y="109" text-anchor="end" fill="#75777E" font-family="Fira Code" font-size="9">60%</text>
+                    <!-- Semana anterior -->
+                    <polyline points="55,74 115,66 175,70 235,58 295,62 355,55" fill="none" stroke="#9AACCE" stroke-width="2" stroke-dasharray="4 3"></polyline>
+                    <!-- Semana actual -->
+                    <polyline points="55,62 115,48 175,52 235,38 295,34" fill="none" stroke="#BB001D" stroke-width="2.5"></polyline>
+                    <circle cx="55" cy="62" r="3.5" fill="#BB001D"></circle>
+                    <circle cx="115" cy="48" r="3.5" fill="#BB001D"></circle>
+                    <circle cx="175" cy="52" r="3.5" fill="#BB001D"></circle>
+                    <circle cx="235" cy="38" r="3.5" fill="#BB001D"></circle>
+                    <circle cx="295" cy="34" r="4.5" fill="#BB001D" stroke="#FFFFFF" stroke-width="1.5"></circle>
+                    <text x="55" y="142" text-anchor="middle" fill="#44474D" font-family="Radio Canada Big" font-size="10">Lun</text>
+                    <text x="115" y="142" text-anchor="middle" fill="#44474D" font-family="Radio Canada Big" font-size="10">Mar</text>
+                    <text x="175" y="142" text-anchor="middle" fill="#44474D" font-family="Radio Canada Big" font-size="10">Mié</text>
+                    <text x="235" y="142" text-anchor="middle" fill="#44474D" font-family="Radio Canada Big" font-size="10">Jue</text>
+                    <text x="295" y="142" text-anchor="middle" fill="#BB001D" font-family="Radio Canada Big" font-size="10" font-weight="700">Vie</text>
+                    <text x="355" y="142" text-anchor="middle" fill="#44474D" font-family="Radio Canada Big" font-size="10">Sáb</text>
+                  </svg>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- Columna Derecha (4 cols): Alertas Críticas + Resumen de Operaciones -->
+          <div class="xl:col-span-4 flex flex-col gap-6">
+
+            <!-- Alertas de Vendedores sin Actividad y Rutas con Retrasos -->
+            <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4 flex flex-col gap-3">
+              <header class="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="alert-triangle" class="w-4 h-4 text-light-secondary"></i>
+                  <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Alertas y retrasos</h2>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm tabular-nums">4 activas</span>
+              </header>
+
+              <div class="flex flex-col gap-2.5">
+                <!-- Alerta 1 -->
+                <div class="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-label text-label-lg text-light-on-surface">Jorge Larios · Sin señal GPS</span>
+                    <span class="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm">Crítica</span>
+                  </div>
+                  <p class="font-body text-body-sm text-light-on-surface-variant">Última ubicación conocida hace 52 min en Zona Sur.</p>
+                </div>
+
+                <!-- Alerta 2 -->
+                <div class="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-label text-label-lg text-light-on-surface">Ruta Norte-03 · Retraso +22 min</span>
+                    <span class="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Retraso</span>
+                  </div>
+                  <p class="font-body text-body-sm text-light-on-surface-variant">Carlos Mendoza · 3 paradas pendientes en tramo industrial.</p>
+                </div>
+
+                <!-- Alerta 3 -->
+                <div class="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-label text-label-lg text-light-on-surface">Luis Hernández · Sin actividad</span>
+                    <span class="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Inactivo</span>
+                  </div>
+                  <p class="font-body text-body-sm text-light-on-surface-variant">No ha registrado check-in de inicio de jornada (08:00).</p>
+                </div>
+              </div>
+
+              <a href="#incidencias" class="pt-2 border-t border-light-outline-variant font-label text-label-lg text-light-primary hover:text-light-secondary flex items-center justify-between">
+                <span>Ver centro de incidencias (7)</span>
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </a>
+            </article>
+
+            <!-- Resumen de Operaciones del Día -->
+            <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4 flex flex-col gap-4 flex-1">
+              <header class="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
+                <h2 class="font-title text-title-md text-light-on-surface whitespace-nowrap" data-design-text-token="title-md">Resumen del día</h2>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">04/12/2026</span>
+              </header>
+
+              <div class="flex flex-col gap-3.5">
+                <div>
+                  <div class="flex items-center justify-between text-body-sm mb-1">
+                    <span class="text-light-on-surface-variant">Avance de jornada comercial</span>
+                    <span class="font-label text-light-on-surface tabular-nums">312 / 420 (74.3%)</span>
+                  </div>
+                  <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                    <div class="h-full bg-success rounded-full" style="width: 74.3%;"></div>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between text-body-sm mb-1">
+                    <span class="text-light-on-surface-variant">Visitas validadas por supervisor</span>
+                    <span class="font-label text-light-on-surface tabular-nums">284 / 312 (91.0%)</span>
+                  </div>
+                  <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                    <div class="h-full bg-light-primary rounded-full" style="width: 91%;"></div>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between text-body-sm mb-1">
+                    <span class="text-light-on-surface-variant">Cobertura de rutas sin desviación</span>
+                    <span class="font-label text-light-on-surface tabular-nums">87.4%</span>
+                  </div>
+                  <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                    <div class="h-full bg-light-primary rounded-full" style="width: 87.4%;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mt-auto pt-3 border-t border-light-outline-variant grid grid-cols-2 gap-3">
+                <div class="p-2.5 rounded bg-light-surface-container-low">
+                  <p class="font-body text-body-sm text-light-on-surface-variant">Duración promedio</p>
+                  <p class="font-headline text-headline-md text-light-on-surface tabular-nums mt-0.5">24 min</p>
+                </div>
+                <div class="p-2.5 rounded bg-light-surface-container-low">
+                  <p class="font-body text-body-sm text-light-on-surface-variant">Prospectos nuevos</p>
+                  <p class="font-headline text-headline-md text-success tabular-nums mt-0.5">+12 hoy</p>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Bloque Inferior: Ranking de Vendedores (7 cols) + Actividad Reciente (5 cols) -->
+        <section class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+
+          <!-- Ranking de Vendedores -->
+          <article class="xl:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden flex flex-col">
+            <header class="px-4 py-3 border-b border-light-outline-variant flex items-center justify-between gap-2">
+              <div>
+                <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Ranking de vendedores</h2>
+                <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Desempeño por cumplimiento de visitas y adherencia a ruta</p>
+              </div>
+              <a href="#vendedores" class="font-label text-label-lg text-light-primary hover:text-light-secondary whitespace-nowrap">Ver directorio</a>
+            </header>
+
+            <div class="overflow-x-auto">
+              <!-- COMPONENT: table-standard -->
+              <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard">
+                <table class="w-full text-left border-collapse">
+                  <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+                    <tr>
+                      <th scope="col" class="px-4 py-2.5 text-light-on-surface-variant"><span class="font-label text-label-sm uppercase" data-design-text-token="label-sm">Vendedor</span></th>
+                      <th scope="col" class="px-4 py-2.5 text-light-on-surface-variant"><span class="font-label text-label-sm uppercase" data-design-text-token="label-sm">Zona</span></th>
+                      <th scope="col" class="px-4 py-2.5 text-light-on-surface-variant text-right"><span class="font-label text-label-sm uppercase" data-design-text-token="label-sm">Visitas</span></th>
+                      <th scope="col" class="px-4 py-2.5 text-light-on-surface-variant text-right"><span class="font-label text-label-sm uppercase" data-design-text-token="label-sm">Cumplimiento</span></th>
+                      <th scope="col" class="px-4 py-2.5 text-light-on-surface-variant"><span class="font-label text-label-sm uppercase" data-design-text-token="label-sm">Estado</span></th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-light-outline-variant">
+                    <tr class="hover:bg-light-surface-container-low transition-colors duration-state-change">
+                      <td class="px-4 py-3">
+                        <div class="flex items-center gap-2.5">
+                          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCb6K-zmPYBNU6ozmf06KyKm3WQJ0W_ld_J9s4YPzJJGK5KYWqWFHiLBtu3dEsy6qQFITKgDG7pdS_0WUidSe-FU6B3XHG4oYKGVEInAUTSyDsywbhzW4TBfPIK7m23J41G4f0ukHxf9Z-KunWw2pyqzta4tdXwku5TbuqE3IewFV0b_8HJj1DW5HFmQFQFRieyYLMWBdjE9R0lX1r61sGKTQZWt9xQYwi2fUM3_RMLDFQ8UJYck-UPErJT" alt="Roberto Salgado" class="w-8 h-8 rounded-full object-cover shrink-0">
+                          <div class="min-w-0">
+                            <p class="font-label text-label-lg text-light-on-surface whitespace-nowrap" data-design-text-token="label-lg">Roberto Salgado</p>
+                            <p class="font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="mono-sm">AP-14 · RT-NORTE-01</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="px-4 py-3 font-body text-body-md text-light-on-surface-variant whitespace-nowrap">Zona Norte</td>
+                      <td class="px-4 py-3 font-body text-body-md text-light-on-surface text-right tabular-nums whitespace-nowrap">11 / 12</td>
+                      <td class="px-4 py-3 font-label text-label-lg text-success text-right tabular-nums whitespace-nowrap">96.4%</td>
+                      <td class="px-4 py-3">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm whitespace-nowrap">En ruta</span>
+                      </td>
+                    </tr>
+                    <tr class="hover:bg-light-surface-container-low transition-colors duration-state-change">
+                      <td class="px-4 py-3">
+                        <div class="flex items-center gap-2.5">
+                          <img src="https://lh3.googleusercontent.com/aida/ALJJyrAWaI-I5UCkP444_dTi_UlcHEifOGVjBRxr55aPMzzAOAwGFfqA4U32pEfbxhW6bDe_jWGKAYOONfrw_jG9gR6kRp5hifd0REHIpjXIV7QlGjii_hPiFaLTERIjx7_VPpXfa0vr67mw-e_2XOUZJFzVKszWvAFBABWj4JccN_OPojtYjnfASYgLHKQBzj1V3FavdBw95Kdv4He1PyU9hJSVUwJU_Iyv0WKxXaDcR7kc0KGEgCC0Y5IvMPGSJA" alt="Mariana Paredes" class="w-8 h-8 rounded-full object-cover shrink-0">
+                          <div class="min-w-0">
+                            <p class="font-label text-label-lg text-light-on-surface whitespace-nowrap" data-design-text-token="label-lg">Mariana Paredes</p>
+                            <p class="font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="mono-sm">AP-22 · RT-BAJIO-02</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="px-4 py-3 font-body text-body-md text-light-on-surface-variant whitespace-nowrap">Zona Bajío</td>
+                      <td class="px-4 py-3 font-body text-body-md text-light-on-surface text-right tabular-nums whitespace-nowrap">10 / 11</td>
+                      <td class="px-4 py-3 font-label text-label-lg text-success text-right tabular-nums whitespace-nowrap">94.1%</td>
+                      <td class="px-4 py-3">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm whitespace-nowrap">En tienda</span>
+                      </td>
+                    </tr>
+                    <tr class="hover:bg-light-surface-container-low transition-colors duration-state-change">
+                      <td class="px-4 py-3">
+                        <div class="flex items-center gap-2.5">
+                          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDrGiE8LhCuhdcZjpcMWyBLkTJ33OfW4QtIGViIxjWWwEQ-wMQVONqXQ4KyYDOVK2Bf3AB3tCsQaZIKIFzlwRekZeYj0HvH7drGM7cx3TsCVHwiuJU-HZANiPqmku6GvZPwg_x6HJXWTEjZ6HNcTenLe1Gi0kip4-f5Ww7Otgmtkg_pNazMyoxgO9vWsIcDoMaDAVzi-RVKX-FaGYXnPHeBdQ0QIyZp-ION4c8DXazx8g2HVnOjZ2U2WPqo8A" alt="Carlos Mendoza" class="w-8 h-8 rounded-full object-cover shrink-0">
+                          <div class="min-w-0">
+                            <p class="font-label text-label-lg text-light-on-surface whitespace-nowrap" data-design-text-token="label-lg">Carlos Mendoza</p>
+                            <p class="font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap" data-design-text-token="mono-sm">AP-09 · RT-NORTE-03</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="px-4 py-3 font-body text-body-md text-light-on-surface-variant whitespace-nowrap">Zona Norte</td>
+                      <td class="px-4 py-3 font-body text-body-md text-light-on-surface text-right tabular-nums whitespace-nowrap">6 / 10</td>
+                      <td class="px-4 py-3 font-label text-label-lg text-warning text-right tabular-nums whitespace-nowrap">78.2%</td>
+                      <td class="px-4 py-3">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm whitespace-nowrap">Retraso</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </article>
+
+          <!-- Actividad Reciente -->
+          <article class="xl:col-span-5 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4 flex flex-col gap-3">
+            <header class="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
+              <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Actividad reciente</h2>
+              <span class="font-body text-body-sm text-light-on-surface-variant">Tiempo real</span>
+            </header>
+
+            <ul class="flex flex-col divide-y divide-light-outline-variant">
+              <li class="py-2.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-2 h-2 rounded-full bg-success shrink-0"></span>
+                  <div>
+                    <p class="font-body text-body-md text-light-on-surface"><strong>Mariana Paredes</strong> realizó check-in en <strong>Lubricantes El Motor S.A.</strong></p>
+                    <p class="font-body text-body-sm text-light-on-surface-variant">GPS verificado dentro de geocerca (12 m)</p>
+                  </div>
+                </div>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">08:07</span>
+              </li>
+
+              <li class="py-2.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-2 h-2 rounded-full bg-light-primary shrink-0"></span>
+                  <div>
+                    <p class="font-body text-body-md text-light-on-surface"><strong>Roberto Salgado</strong> completó visita en <strong>Refaccionaria Guzmán</strong></p>
+                    <p class="font-body text-body-sm text-light-on-surface-variant">Duración: 26 min · 2 evidencias cargadas</p>
+                  </div>
+                </div>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">07:54</span>
+              </li>
+
+              <li class="py-2.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-2 h-2 rounded-full bg-warning shrink-0"></span>
+                  <div>
+                    <p class="font-body text-body-md text-light-on-surface"><strong>Carlos Mendoza</strong> reportó tráfico denso en <strong>Ruta Norte-03</strong></p>
+                    <p class="font-body text-body-sm text-light-on-surface-variant">Estimado de llegada ajustado +22 min</p>
+                  </div>
+                </div>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">07:41</span>
+              </li>
+
+              <li class="py-2.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-2 h-2 rounded-full bg-light-error shrink-0"></span>
+                  <div>
+                    <p class="font-body text-body-md text-light-on-surface text-balance">Pérdida de señal GPS en unidad de <strong>Jorge Larios</strong></p>
+                    <p class="font-body text-body-sm text-light-on-surface-variant text-balance">Mostrando última ubicación conocida en Zona Sur</p>
+                  </div>
+                </div>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">07:17</span>
+              </li>
+            </ul>
+          </article>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- Navegación Inferior Móvil (<1024px) -->
+    <nav aria-label="Navegación móvil" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-light-surface-container-lowest border-t border-light-outline-variant px-2 py-1.5 grid grid-cols-5 gap-1">
+      <a href="#dashboard" class="flex flex-col items-center justify-center py-1 text-light-secondary">
+        <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+        <span class="font-label text-label-sm mt-0.5">Inicio</span>
+      </a>
+      <a href="#mapa-en-vivo" class="flex flex-col items-center justify-center py-1 text-light-on-surface-variant">
+        <i data-lucide="map-pinned" class="w-5 h-5"></i>
+        <span class="font-label text-label-sm mt-0.5">Mapa</span>
+      </a>
+      <a href="#visitas" class="flex flex-col items-center justify-center py-1 text-light-on-surface-variant">
+        <i data-lucide="clipboard-check" class="w-5 h-5"></i>
+        <span class="font-label text-label-sm mt-0.5">Visitas</span>
+      </a>
+      <a href="#incidencias" class="flex flex-col items-center justify-center py-1 text-light-on-surface-variant relative">
+        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        <span class="font-label text-label-sm mt-0.5">Alertas</span>
+      </a>
+      <a href="#menu" class="flex flex-col items-center justify-center py-1 text-light-on-surface-variant">
+        <i data-lucide="menu" class="w-5 h-5"></i>
+        <span class="font-label text-label-sm mt-0.5">Módulos</span>
+      </a>
+    </nav>
+
+  </div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+    });
+  </script>
+
+
+</body></html>

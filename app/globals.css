@@ -1622,6 +1622,107 @@ html.admin-tone-dark .admin-layout-root {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Plataforma /logistica — plantilla APOLO LOGÍSTICA (claro / oscuro) */
+html.logistica-tone-light,
+html:not(.logistica-tone-dark) .logistica-layout-root {
+  --logistica-navy: #0b1f3a;
+  --logistica-navy-soft: #364764;
+  --logistica-red: #bb001d;
+  --logistica-red-soft: rgba(187, 0, 29, 0.12);
+  --logistica-cta: #bb001d;
+  --logistica-on-cta: #ffffff;
+  --logistica-success: #15803d;
+  --logistica-success-soft: #dcfce7;
+  --logistica-on-success-soft: #14532d;
+  --logistica-warning: #b45309;
+  --logistica-warning-soft: #fef3c7;
+  --logistica-on-warning-soft: #78350f;
+  --logistica-error: #ba1a1a;
+  --logistica-error-soft: #ffdad6;
+  --logistica-on-error-soft: #93000a;
+  --logistica-canvas: #f5f6f8;
+  --logistica-surface: #ffffff;
+  --logistica-sidebar: #0b1f3a;
+  --logistica-sidebar-ink: #ffffff;
+  --logistica-sidebar-muted: #b5c7ea;
+  --logistica-sidebar-line: rgba(181, 199, 234, 0.22);
+  --logistica-sidebar-hover: rgba(255, 255, 255, 0.06);
+  --logistica-sidebar-active: rgba(255, 255, 255, 0.1);
+  --logistica-overlay: rgba(11, 31, 58, 0.48);
+  --logistica-ink: #1b1b1e;
+  --logistica-muted: #44474d;
+  --logistica-faint: #75777e;
+  --logistica-line: #c4c6ce;
+  --logistica-input: #f8fafc;
+  --logistica-subtle: #eff1f5;
+  --logistica-accent: #bb001d;
+  --logistica-accent-soft: rgba(187, 0, 29, 0.12);
+  --logistica-primary: #0b1f3a;
+  --logistica-brand-title: #0b1f3a;
+  --logistica-chip: #ffffff;
+  --logistica-on-chip: #1b1b1e;
+}
+
+html.logistica-tone-dark {
+  --logistica-navy: #b5c7ea;
+  --logistica-navy-soft: #2c3646;
+  --logistica-red: #ffb3ae;
+  --logistica-red-soft: rgba(255, 179, 174, 0.16);
+  --logistica-cta: #bb001d;
+  --logistica-on-cta: #ffffff;
+  --logistica-success: #86efac;
+  --logistica-success-soft: rgba(21, 128, 61, 0.28);
+  --logistica-on-success-soft: #bbf7d0;
+  --logistica-warning: #fcd34d;
+  --logistica-warning-soft: rgba(180, 83, 9, 0.32);
+  --logistica-on-warning-soft: #fde68a;
+  --logistica-error: #ffb4ab;
+  --logistica-error-soft: rgba(147, 0, 10, 0.4);
+  --logistica-on-error-soft: #ffdad6;
+  --logistica-canvas: #0d1117;
+  --logistica-surface: #151b24;
+  --logistica-sidebar: #0a1018;
+  --logistica-sidebar-ink: #e8eef8;
+  --logistica-sidebar-muted: #9aacce;
+  --logistica-sidebar-line: rgba(154, 172, 206, 0.18);
+  --logistica-sidebar-hover: rgba(255, 255, 255, 0.06);
+  --logistica-sidebar-active: rgba(255, 179, 174, 0.12);
+  --logistica-overlay: rgba(0, 0, 0, 0.62);
+  --logistica-ink: #e8eef8;
+  --logistica-muted: #b8c0ce;
+  --logistica-faint: #8e97a8;
+  --logistica-line: rgba(184, 192, 206, 0.22);
+  --logistica-input: #1b222d;
+  --logistica-subtle: #1b222d;
+  --logistica-accent: #ffb3ae;
+  --logistica-accent-soft: rgba(255, 179, 174, 0.16);
+  --logistica-primary: #b5c7ea;
+  --logistica-brand-title: #e8eef8;
+  --logistica-chip: #1b222d;
+  --logistica-on-chip: #e8eef8;
+}
+
+html.logistica-tone-light .logistica-layout-root,
+html.logistica-tone-dark .logistica-layout-root {
+  background: var(--logistica-canvas);
+  color: var(--logistica-ink);
+  font-family: "Radio Canada Big", var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+.logistica-layout-root .font-logistica-display,
+.logistica-layout-root .font-heading {
+  font-family: "Red Hat Text", var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+}
+
+.logistica-layout-root .font-logistica-mono,
+.logistica-layout-root .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.logistica-layout-root .font-logistica-mono {
+  font-family: "Fira Code", ui-monospace, monospace;
+}
+
 /*
  * Confirmaciones portaleadas: colores literales + !important.
  * Evita que text-muted-foreground / remaps de text-white ganen el cascada.
@@ -2238,9 +2339,9 @@ html.dark:not(.admin-tone-light):not(.admin-tone-dark) .stats-bar {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html:not(:has(.admin-layout-active)) *:not(.admin-layout-root):not(.admin-layout-root *),
-  html:not(:has(.admin-layout-active)) *:not(.admin-layout-root):not(.admin-layout-root *)::before,
-  html:not(:has(.admin-layout-active)) *:not(.admin-layout-root):not(.admin-layout-root *)::after {
+  html:not(:has(.admin-layout-active)):not(:has(.logistica-layout-active)) *:not(.admin-layout-root):not(.admin-layout-root *):not(.logistica-layout-root):not(.logistica-layout-root *),
+  html:not(:has(.admin-layout-active)):not(:has(.logistica-layout-active)) *:not(.admin-layout-root):not(.admin-layout-root *):not(.logistica-layout-root):not(.logistica-layout-root *)::before,
+  html:not(:has(.admin-layout-active)):not(:has(.logistica-layout-active)) *:not(.admin-layout-root):not(.admin-layout-root *):not(.logistica-layout-root):not(.logistica-layout-root *)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

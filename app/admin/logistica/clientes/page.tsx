@@ -39,6 +39,7 @@ import { toast } from "sonner";
 import { createBrowserSupabase } from "@/lib/supabase-client";
 import { useAdminRole } from "@/hooks/use-admin-role";
 import {
+  crmSheetCapabilities,
   fetchCrmCustomers,
   isLogisticsSchemaMissing,
   softDeleteCrmCustomer,
@@ -165,7 +166,11 @@ function focusCell(rowIndex: number, colIndex: number) {
 export default function ClientesLogisticaPage() {
   const supabase = useMemo(() => createBrowserSupabase(), []);
   const { role, userId } = useAdminRole();
-  const canManage = role === "admin" || role === "supervisor" || role === "vendor";
+  const caps = useMemo(() => crmSheetCapabilities(role), [role]);
+  const canManage = caps.canEditCommercial;
+  const canArchive = caps.canArchive;
+  const canManageWorkbooks = caps.canManageWorkbooks;
+  const canImportReplace = caps.canImportReplace;
   const fileRef = useRef<HTMLInputElement>(null);
   const activeCellRef = useRef<{ row: number; col: number } | null>(null);
 
@@ -397,6 +402,10 @@ export default function ClientesLogisticaPage() {
   }, [load]);
 
   async function onCreateWorkbook() {
+    if (!canManageWorkbooks) {
+      toast.message("Solo administradores o supervisores gestionan libros");
+      return;
+    }
     const name = newBookName.trim();
     if (!name) {
       toast.message("Escribe el nombre del nuevo libro");
@@ -421,6 +430,10 @@ export default function ClientesLogisticaPage() {
   }
 
   async function onArchiveWorkbook() {
+    if (!canManageWorkbooks) {
+      toast.message("Solo administradores o supervisores archivan libros");
+      return;
+    }
     if (!activeWorkbook) return;
     if (activeWorkbook.id === DEFAULT_WORKBOOK_ID) {
       toast.message("El libro principal no se puede archivar");
@@ -797,7 +810,12 @@ export default function ClientesLogisticaPage() {
             notes: r.notes,
             sheet_extra: r.sheet_extra || {},
           })),
-          { workbookId: workbookIdRef.current, skipDuplicates: true }
+          {
+            workbookId: workbookIdRef.current,
+            skipDuplicates: true,
+            role,
+            userId,
+          }
         );
 
         const byLocalId = new Map(
@@ -887,7 +905,7 @@ export default function ClientesLogisticaPage() {
         setSaving(false);
       }
     },
-    [canManage, schemaMissing, supabase]
+    [canManage, schemaMissing, supabase, role, userId]
   );
 
   // Autoguardado en BD al editar / pegar / importar
@@ -901,14 +919,18 @@ export default function ClientesLogisticaPage() {
   }, [autoSaveEnabled, canManage, schemaMissing, loading, dirtyCount, rows, saveDirty]);
 
   async function removeRow(row: SheetRow) {
-    if (!canManage) return;
     if (!row.id) {
+      if (!canManage) return;
       applyRows((prev) => prev.filter((r) => r.localId !== row.localId));
+      return;
+    }
+    if (!canArchive) {
+      toast.message("No puedes archivar establecimientos. Solo editas tu cartera.");
       return;
     }
     if (!window.confirm(`¿Archivar cliente "${row.name || "sin nombre"}"?`)) return;
     try {
-      await softDeleteCrmCustomer(supabase, row.id);
+      await softDeleteCrmCustomer(supabase, row.id, { role });
       toast.success("Cliente archivado");
       await load();
     } catch (e: unknown) {
@@ -917,18 +939,22 @@ export default function ClientesLogisticaPage() {
   }
 
   async function removeSelected() {
-    if (!canManage || selected.size === 0) return;
+    if (selected.size === 0) return;
     const chosen = rows.filter((r) => selected.has(r.localId));
     const unsaved = chosen.filter((r) => !r.id);
     const saved = chosen.filter((r) => r.id);
-    if (unsaved.length > 0) {
+    if (unsaved.length > 0 && canManage) {
       applyRows((prev) => prev.filter((r) => !selected.has(r.localId) || Boolean(r.id)));
     }
     if (saved.length > 0) {
+      if (!canArchive) {
+        toast.message("No puedes archivar establecimientos guardados.");
+        return;
+      }
       if (!window.confirm(`¿Archivar ${saved.length} cliente(s) guardado(s)?`)) return;
       try {
         for (const row of saved) {
-          if (row.id) await softDeleteCrmCustomer(supabase, row.id);
+          if (row.id) await softDeleteCrmCustomer(supabase, row.id, { role });
         }
         toast.success(`${saved.length} archivado(s)`);
         await load();
@@ -998,7 +1024,7 @@ export default function ClientesLogisticaPage() {
           visibleColumns
         )
       );
-      if (importMode === "replace") {
+      if (importMode === "replace" && canImportReplace) {
         return [...prev.filter((r) => r.id), ...incoming, ...blankRows(8)];
       }
       return [...prev.filter((r) => !isRowEmpty(r, visibleColumns) || r.id), ...incoming, ...blankRows(8)];
@@ -1332,7 +1358,7 @@ export default function ClientesLogisticaPage() {
               ))}
             </select>
           </label>
-          {canManage && (
+          {canManageWorkbooks && (
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <input
@@ -1370,8 +1396,9 @@ export default function ClientesLogisticaPage() {
             </>
           )}
           <p className="w-full text-xs text-[var(--admin-muted)]">
-            Cada libro guarda en BD sus columnas personalizadas y sus clientes. No se repiten
-            RUC/DNI, celular ni mismos datos al importar o guardar.
+            {caps.isVendor
+              ? "Ves y editas solo tu cartera. Las altas nuevas se asignan automáticamente a ti. No puedes archivar ni reasignar."
+              : "Cada libro guarda en BD sus columnas personalizadas y sus clientes. No se repiten RUC/DNI, celular ni mismos datos al importar o guardar."}
           </p>
         </div>
       )}
@@ -1515,7 +1542,13 @@ export default function ClientesLogisticaPage() {
             >
               <Paintbrush className="h-4 w-4" /> Rellenar
             </button>
-            <button type="button" onClick={() => void removeSelected()} disabled={selected.size === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm disabled:opacity-50">
+            <button
+              type="button"
+              onClick={() => void removeSelected()}
+              disabled={selected.size === 0 || (!canArchive && !rows.some((r) => selected.has(r.localId) && !r.id))}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm disabled:opacity-50"
+              title={canArchive ? "Quitar/archivar selección" : "Solo quita filas nuevas no guardadas"}
+            >
               <Trash2 className="h-4 w-4" /> Quitar ({selected.size})
             </button>
             <button id="clientes-undo-btn" type="button" onClick={undo} disabled={history.length === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-[#9dc3e6] px-3 py-2 text-sm disabled:opacity-50">
@@ -1570,9 +1603,14 @@ export default function ClientesLogisticaPage() {
 
         <label className="inline-flex items-center gap-2 rounded-lg border border-[#9dc3e6] px-3 py-2 text-xs text-[var(--admin-muted)]">
           Importar
-          <select value={importMode} onChange={(e) => setImportMode(e.target.value as ImportMode)} className="bg-transparent text-sm text-[var(--admin-ink)] outline-none">
+          <select
+            value={canImportReplace ? importMode : "append"}
+            onChange={(e) => setImportMode(e.target.value as ImportMode)}
+            className="bg-transparent text-sm text-[var(--admin-ink)] outline-none"
+            disabled={!canManage}
+          >
             <option value="append">Agregar</option>
-            <option value="replace">Reemplazar nuevas</option>
+            {canImportReplace && <option value="replace">Reemplazar nuevas</option>}
           </select>
         </label>
 
@@ -1870,7 +1908,9 @@ export default function ClientesLogisticaPage() {
                       </td>
                     ))}
                     <td className={`border border-[#9dc3e6] px-1 text-center ${cellBg}`}>
-                      {canManage && !schemaMissing && (
+                      {canManage &&
+                        !schemaMissing &&
+                        (!row.id || canArchive) && (
                         <button
                           type="button"
                           onClick={() => void removeRow(row)}

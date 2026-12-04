@@ -1,0 +1,9 @@
+{
+  "note": "Resultado sanitizado. Detalle en FASE-A-AUDITORIA-SEGURIDAD.md",
+  "generatedAt": "2026-12-04T17:00:26.888Z",
+  "users_role_counts": { "admin": 1, "editor": 1, "vendor": 1 },
+  "users_staff_columns_absent": true,
+  "sales_visits_extension_columns_absent": true,
+  "customers_with_default_seller_id": 3,
+  "customer_assignments": 3
+}

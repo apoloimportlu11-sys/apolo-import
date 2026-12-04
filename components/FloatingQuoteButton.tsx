@@ -10,7 +10,13 @@ export default function FloatingQuoteButton() {
   const pathname = usePathname();
   const { totalCount, totalUnits, openDrawer } = useQuote();
 
-  if (pathname.startsWith("/admin") || totalCount === 0) return null;
+  if (
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/logistica") ||
+    totalCount === 0
+  ) {
+    return null;
+  }
 
   return (
     <div className="site-fab-dock pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 flex flex-col items-end">

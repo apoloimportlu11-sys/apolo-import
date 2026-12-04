@@ -17,7 +17,7 @@ export default function CookieConsent() {
   const [analytics, setAnalytics] = useState(false);
 
   useEffect(() => {
-    if (pathname.startsWith("/admin")) {
+    if (pathname.startsWith("/admin") || pathname.startsWith("/logistica")) {
       setVisible(false);
       return;
     }
@@ -50,7 +50,13 @@ export default function CookieConsent() {
     return () => window.removeEventListener("apolo:cookie-consent", onConsent);
   }, []);
 
-  if (pathname.startsWith("/admin") || !visible) return null;
+  if (
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/logistica") ||
+    !visible
+  ) {
+    return null;
+  }
 
   return (
     <div

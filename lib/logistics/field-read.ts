@@ -1,0 +1,330 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { StaffRole } from "@/lib/admin-permissions";
+import {
+  VISIT_OUTCOME_LABELS,
+  fetchCrmCustomers,
+  fetchSalesVisits,
+  mapsUrl,
+  type CrmCustomer,
+  type CustomerLocation,
+  type SalesVisit,
+  type VisitOutcome,
+} from "@/lib/logistics/customers";
+import { isLogisticsSchemaMissing } from "@/lib/logistics/warehouses";
+
+export { VISIT_OUTCOME_LABELS, isLogisticsSchemaMissing, mapsUrl };
+export type { CrmCustomer, CustomerLocation, SalesVisit, VisitOutcome };
+
+export type FieldReadScope = {
+  role?: StaffRole | null;
+  userId?: string | null;
+};
+
+export type FieldMapPoint = {
+  locationId: string;
+  customerId: string;
+  customerName: string;
+  label: string;
+  address?: string | null;
+  city?: string | null;
+  lat: number;
+  lng: number;
+  isPrimary: boolean;
+  mapsUrl: string;
+};
+
+export type SellerRankRow = {
+  sellerId: string;
+  sellerName: string;
+  visits: number;
+  completed: number;
+};
+
+export type FieldDashboardStats = {
+  establishmentsTotal: number;
+  establishmentsWithGeo: number;
+  locationsMapped: number;
+  visitsTotal: number;
+  visitsLast7Days: number;
+  visitsToday: number;
+  visitsProgrammed: number;
+  visitsCompleted: number;
+  visitsPending: number;
+  visitsFailed: number;
+  sellersInSample: number;
+  geoCoveragePct: number | null;
+  visitsByOutcome: Array<{ outcome: VisitOutcome; label: string; count: number }>;
+  sellerRanking: SellerRankRow[];
+  recentVisits: SalesVisit[];
+  mapPoints: FieldMapPoint[];
+  portfolioEmpty: boolean;
+  schemaMissing: boolean;
+};
+
+const COMPLETED_OUTCOMES: VisitOutcome[] = ["realizada", "pedido", "interes"];
+const FAILED_OUTCOMES: VisitOutcome[] = ["no_encontrado", "cancelada"];
+const PENDING_OUTCOMES: VisitOutcome[] = ["programada"];
+
+function isValidCoord(lat: unknown, lng: unknown): lat is number {
+  if (typeof lat !== "number" || typeof lng !== "number") return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+  if (lat === 0 && lng === 0) return false;
+  return true;
+}
+
+function startOfTodayIso() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.toISOString();
+}
+
+function daysAgoIso(days: number) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - (days - 1));
+  return d.toISOString();
+}
+
+/** Solo SELECT: establecimientos visibles según rol (reutiliza fetchCrmCustomers). */
+export async function fetchFieldEstablishments(
+  supabase: SupabaseClient,
+  scope: FieldReadScope,
+  options?: { query?: string; limit?: number }
+) {
+  return fetchCrmCustomers(supabase, {
+    role: scope.role,
+    userId: scope.userId,
+    query: options?.query,
+    limit: options?.limit ?? 2000,
+    activeOnly: true,
+  });
+}
+
+/** Solo SELECT: historial de visitas (reutiliza fetchSalesVisits). */
+export async function fetchFieldVisits(
+  supabase: SupabaseClient,
+  scope: FieldReadScope,
+  options?: { limit?: number }
+) {
+  return fetchSalesVisits(supabase, {
+    role: scope.role,
+    userId: scope.userId,
+    limit: options?.limit ?? 200,
+  });
+}
+
+function mapPointsFromRows(
+  rows: Array<Record<string, unknown>>,
+  establishments: CrmCustomer[]
+): FieldMapPoint[] {
+  const allowedIds = new Set(establishments.map((c) => c.id));
+  const nameById = new Map(establishments.map((c) => [c.id, c.name]));
+  if (allowedIds.size === 0) return [];
+
+  const points: FieldMapPoint[] = [];
+  for (const row of rows) {
+    const customerId = String(row.customer_id);
+    if (!allowedIds.has(customerId)) continue;
+    const lat = Number(row.lat);
+    const lng = Number(row.lng);
+    if (!isValidCoord(lat, lng)) continue;
+    points.push({
+      locationId: String(row.id),
+      customerId,
+      customerName: nameById.get(customerId) || "Establecimiento",
+      label: String(row.label || "Principal"),
+      address: (row.address as string | null) ?? null,
+      city: (row.city as string | null) ?? null,
+      lat,
+      lng,
+      isPrimary: Boolean(row.is_primary),
+      mapsUrl: mapsUrl(lat, lng),
+    });
+  }
+
+  points.sort((a, b) => a.customerName.localeCompare(b.customerName, "es"));
+  return points;
+}
+
+async function selectCustomerLocations(
+  supabase: SupabaseClient,
+  limit = 3000
+) {
+  const { data, error } = await supabase
+    .from("customer_locations")
+    .select("id,customer_id,label,address,city,lat,lng,is_primary")
+    .not("lat", "is", null)
+    .not("lng", "is", null)
+    .limit(limit);
+
+  if (error) {
+    if (isLogisticsSchemaMissing(error)) return [] as Array<Record<string, unknown>>;
+    throw error;
+  }
+  return (data || []) as Array<Record<string, unknown>>;
+}
+
+/**
+ * Solo SELECT sobre customer_locations.
+ * Descarta filas sin coordenadas válidas. Aplica cartera del vendedor en cliente.
+ */
+export async function fetchFieldMapPoints(
+  supabase: SupabaseClient,
+  scope: FieldReadScope,
+  options?: { limit?: number; establishments?: CrmCustomer[] }
+): Promise<FieldMapPoint[]> {
+  const establishments =
+    options?.establishments ??
+    (await fetchFieldEstablishments(supabase, scope));
+  const rows = await selectCustomerLocations(supabase, options?.limit ?? 3000);
+  return mapPointsFromRows(rows, establishments);
+}
+
+/** Indicadores derivados solo de lecturas existentes. */
+export async function fetchFieldDashboardStats(
+  supabase: SupabaseClient,
+  scope: FieldReadScope
+): Promise<FieldDashboardStats> {
+  let schemaMissing = false;
+  let establishments: CrmCustomer[] = [];
+  let visits: SalesVisit[] = [];
+  let mapPoints: FieldMapPoint[] = [];
+
+  try {
+    const [nextEstablishments, nextVisits] = await Promise.all([
+      fetchFieldEstablishments(supabase, scope),
+      fetchFieldVisits(supabase, scope, { limit: 500 }),
+    ]);
+    establishments = nextEstablishments;
+    visits = nextVisits;
+    mapPoints = await fetchFieldMapPoints(supabase, scope, {
+      establishments: nextEstablishments,
+    });
+  } catch (e: unknown) {
+    const err = e as { message?: string };
+    if (isLogisticsSchemaMissing(err)) {
+      schemaMissing = true;
+    } else {
+      throw e;
+    }
+  }
+
+  const today = startOfTodayIso();
+  const week = daysAgoIso(7);
+  const byOutcome = new Map<VisitOutcome, number>();
+
+  for (const visit of visits) {
+    const key = visit.outcome;
+    byOutcome.set(key, (byOutcome.get(key) || 0) + 1);
+  }
+
+  const visitsByOutcome = (
+    Object.keys(VISIT_OUTCOME_LABELS) as VisitOutcome[]
+  )
+    .map((outcome) => ({
+      outcome,
+      label: VISIT_OUTCOME_LABELS[outcome],
+      count: byOutcome.get(outcome) || 0,
+    }))
+    .filter((row) => row.count > 0);
+
+  const geoCustomerIds = new Set(mapPoints.map((p) => p.customerId));
+  const visitsProgrammed = byOutcome.get("programada") || 0;
+  const visitsCompleted = COMPLETED_OUTCOMES.reduce(
+    (sum, key) => sum + (byOutcome.get(key) || 0),
+    0
+  );
+  const visitsPending = PENDING_OUTCOMES.reduce(
+    (sum, key) => sum + (byOutcome.get(key) || 0),
+    0
+  );
+  const visitsFailed = FAILED_OUTCOMES.reduce(
+    (sum, key) => sum + (byOutcome.get(key) || 0),
+    0
+  );
+
+  const sellerMap = new Map<string, SellerRankRow>();
+  for (const visit of visits) {
+    const id = visit.seller_user_id;
+    const current = sellerMap.get(id) || {
+      sellerId: id,
+      sellerName: visit.seller?.name || visit.seller?.email || "Vendedor",
+      visits: 0,
+      completed: 0,
+    };
+    current.visits += 1;
+    if (COMPLETED_OUTCOMES.includes(visit.outcome)) current.completed += 1;
+    if (visit.seller?.name) current.sellerName = visit.seller.name;
+    sellerMap.set(id, current);
+  }
+
+  const sellerRanking = [...sellerMap.values()]
+    .sort((a, b) => b.visits - a.visits || b.completed - a.completed)
+    .slice(0, 8);
+
+  const geoCoveragePct =
+    establishments.length > 0
+      ? Math.round((geoCustomerIds.size / establishments.length) * 1000) / 10
+      : null;
+
+  return {
+    establishmentsTotal: establishments.length,
+    establishmentsWithGeo: geoCustomerIds.size,
+    locationsMapped: mapPoints.length,
+    visitsTotal: visits.length,
+    visitsLast7Days: visits.filter((v) => v.visited_at >= week).length,
+    visitsToday: visits.filter((v) => v.visited_at >= today).length,
+    visitsProgrammed,
+    visitsCompleted,
+    visitsPending,
+    visitsFailed,
+    sellersInSample: sellerMap.size,
+    geoCoveragePct,
+    visitsByOutcome,
+    sellerRanking,
+    recentVisits: visits.slice(0, 8),
+    mapPoints,
+    portfolioEmpty:
+      scope.role === "vendor" && establishments.length === 0 && !schemaMissing,
+    schemaMissing,
+  };
+}
+
+export type EstablishmentListItem = CrmCustomer & {
+  hasGeo: boolean;
+  primaryLat?: number | null;
+  primaryLng?: number | null;
+};
+
+/** Une establecimientos con un flag de geo a partir de ubicaciones leídas. */
+export async function fetchFieldEstablishmentsWithGeo(
+  supabase: SupabaseClient,
+  scope: FieldReadScope,
+  options?: { query?: string }
+): Promise<EstablishmentListItem[]> {
+  const establishments = await fetchFieldEstablishments(supabase, scope, {
+    query: options?.query,
+  });
+  const mapPoints = await fetchFieldMapPoints(supabase, scope, {
+    establishments,
+  });
+
+  const primaryByCustomer = new Map<string, FieldMapPoint>();
+  for (const point of mapPoints) {
+    const prev = primaryByCustomer.get(point.customerId);
+    if (!prev || (point.isPrimary && !prev.isPrimary)) {
+      primaryByCustomer.set(point.customerId, point);
+    }
+  }
+
+  return establishments.map((row) => {
+    const geo = primaryByCustomer.get(row.id);
+    return {
+      ...row,
+      hasGeo: Boolean(geo),
+      primaryLat: geo?.lat ?? null,
+      primaryLng: geo?.lng ?? null,
+    };
+  });
+}

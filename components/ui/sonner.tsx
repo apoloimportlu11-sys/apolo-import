@@ -10,6 +10,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = 'system' } = useTheme()
   const pathname = usePathname()
   const onAdmin = pathname === '/admin' || pathname.startsWith('/admin/')
+  const onLogistics =
+    pathname === '/logistica' || pathname.startsWith('/logistica/')
   const [adminTheme, setAdminTheme] = useState<'light' | 'dark'>('light')
 
   useEffect(() => {
@@ -32,9 +34,26 @@ const Toaster = ({ ...props }: ToasterProps) => {
     }
   }, [onAdmin])
 
+  const surfaceTheme = onAdmin ? adminTheme : theme
+  const toastBg = onAdmin
+    ? 'var(--admin-surface)'
+    : onLogistics
+      ? 'var(--logistica-surface)'
+      : 'var(--popover)'
+  const toastText = onAdmin
+    ? 'var(--admin-ink)'
+    : onLogistics
+      ? 'var(--logistica-ink)'
+      : 'var(--popover-foreground)'
+  const toastBorder = onAdmin
+    ? 'var(--admin-line)'
+    : onLogistics
+      ? 'var(--logistica-line)'
+      : 'var(--border)'
+
   return (
     <Sonner
-      theme={(onAdmin ? adminTheme : theme) as ToasterProps['theme']}
+      theme={surfaceTheme as ToasterProps['theme']}
       className="toaster group"
       position="top-right"
       expand
@@ -43,9 +62,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       offset={18}
       style={
         {
-          '--normal-bg': onAdmin ? 'var(--admin-surface)' : 'var(--popover)',
-          '--normal-text': onAdmin ? 'var(--admin-ink)' : 'var(--popover-foreground)',
-          '--normal-border': onAdmin ? 'var(--admin-line)' : 'var(--border)',
+          '--normal-bg': toastBg,
+          '--normal-text': toastText,
+          '--normal-border': toastBorder,
         } as React.CSSProperties
       }
       toastOptions={{

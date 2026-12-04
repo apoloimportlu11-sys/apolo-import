@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   X,
   Plus,
@@ -23,6 +24,7 @@ import { useQuote } from "@/lib/quote-context";
 import { showAppToast } from "@/components/app-toast";
 
 export default function QuoteDrawer() {
+  const pathname = usePathname();
   const {
     items,
     removeItem,
@@ -61,7 +63,13 @@ export default function QuoteDrawer() {
     if (items.length === 0) setSentCode(null);
   }, [items.length]);
 
-  if (!isDrawerOpen) return null;
+  if (
+    !isDrawerOpen ||
+    pathname?.startsWith("/logistica") ||
+    pathname?.startsWith("/admin")
+  ) {
+    return null;
+  }
 
   const handleWhatsAppSend = async () => {
     const digits = phone.replace(/\D/g, "");

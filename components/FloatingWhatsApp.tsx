@@ -105,7 +105,7 @@ export default function FloatingWhatsApp() {
     }
   }
 
-  if (pathname.startsWith("/admin")) return null;
+  if (pathname.startsWith("/admin") || pathname.startsWith("/logistica")) return null;
 
   const showOnHomeMobile = pastHero || isOpen || isAssistantOpen;
 
