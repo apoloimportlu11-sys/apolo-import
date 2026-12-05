@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -28,6 +29,7 @@ import {
   type LogisticsThemeChoice,
 } from "@/lib/logistics-theme";
 import LogisticsNav from "@/components/logistica/LogisticsNav";
+import { cn } from "@/lib/utils";
 
 const themeOptions: {
   id: LogisticsThemeChoice;
@@ -39,21 +41,31 @@ const themeOptions: {
   { id: "system", label: "Sistema", icon: Monitor },
 ];
 
-function BrandMark({ className = "w-5 h-5" }: { className?: string }) {
+function BrandMark({
+  className,
+  rounded = "md",
+}: {
+  className?: string;
+  rounded?: "md" | "full";
+}) {
   return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
+    <div
+      className={cn(
+        "flex shrink-0 items-center justify-center overflow-hidden bg-black p-0.5",
+        rounded === "full" ? "rounded-full" : "rounded-md",
+        className
+      )}
     >
-      <path d="M12 2L3 20h4.5l4.5-9.5L16.5 20H21L12 2z" />
-      <path d="M7.5 15h9" />
-    </svg>
+      <Image
+        src="/icon.png"
+        alt="Apolo Lubricants"
+        width={36}
+        height={36}
+        className="h-full w-full object-contain"
+        unoptimized
+        priority
+      />
+    </div>
   );
 }
 
@@ -162,9 +174,7 @@ export default function LogisticsShell({
     <div className="logistica-layout-root flex h-screen min-h-screen w-full overflow-hidden bg-[var(--logistica-canvas)] text-[var(--logistica-ink)]">
       <aside className="hidden min-h-screen w-64 shrink-0 flex-col border-r border-[var(--logistica-sidebar-line)] bg-[var(--logistica-sidebar)] text-[var(--logistica-sidebar-ink)] lg:flex">
         <div className="flex items-center gap-3 border-b border-[var(--logistica-sidebar-line)] px-5 py-4">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-[var(--logistica-cta)] text-[var(--logistica-on-cta)]">
-            <BrandMark />
-          </div>
+          <BrandMark className="size-9" />
           <div className="min-w-0">
             <p className="font-heading text-[15px] font-semibold tracking-tight text-[var(--logistica-sidebar-ink)]">
               APOLO LOGÍSTICA
@@ -216,9 +226,7 @@ export default function LogisticsShell({
           <div className="relative flex h-full w-[min(100%,18.5rem)] flex-col border-r border-[var(--logistica-sidebar-line)] bg-[var(--logistica-sidebar)] text-[var(--logistica-sidebar-ink)] shadow-[8px_0_32px_rgba(0,0,0,0.35)]">
             <div className="flex items-start justify-between gap-3 px-4 pb-3 pt-4">
               <div className="flex min-w-0 items-center gap-3">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-[var(--logistica-cta)] text-[var(--logistica-on-cta)]">
-                  <BrandMark className="h-4 w-4" />
-                </div>
+                <BrandMark className="size-9" />
                 <div className="min-w-0">
                   <p className="font-heading text-[13px] font-semibold tracking-tight text-[var(--logistica-sidebar-ink)]">
                     APOLO LOGÍSTICA
@@ -297,9 +305,7 @@ export default function LogisticsShell({
             >
               <Menu className="size-4" />
             </button>
-            <div className="flex size-8 shrink-0 items-center justify-center rounded bg-[var(--logistica-cta)] text-[var(--logistica-on-cta)] lg:hidden">
-              <BrandMark className="h-4 w-4" />
-            </div>
+            <BrandMark className="size-8 lg:hidden" />
             <div className="relative hidden flex-1 sm:block">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--logistica-faint)]" />
               <input
@@ -350,9 +356,7 @@ export default function LogisticsShell({
             </div>
 
             <div className="hidden items-center gap-2.5 border-l border-[var(--logistica-line)] pl-3 sm:flex">
-              <div className="flex size-8 items-center justify-center rounded-full bg-[var(--logistica-cta)] text-xs font-semibold text-[var(--logistica-on-cta)]">
-                {(displayName || email || "U").slice(0, 1).toUpperCase()}
-              </div>
+              <BrandMark className="size-8" rounded="full" />
               <div className="min-w-0 text-left">
                 <p className="truncate text-[13px] font-semibold leading-tight text-[var(--logistica-ink)]">
                   {displayName || "Usuario"}

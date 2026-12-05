@@ -1723,6 +1723,27 @@ html.logistica-tone-dark .logistica-layout-root {
   font-family: "Fira Code", ui-monospace, monospace;
 }
 
+/* Clusters Leaflet (mapa de campo) */
+.field-map-cluster-wrap {
+  background: transparent;
+  border: none;
+}
+.field-map-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: #bb001d;
+  color: #fff;
+  font: 700 12px/1 system-ui, sans-serif;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 8px rgba(11, 31, 58, 0.35);
+  text-align: center;
+}
+.field-map-canvas .leaflet-container {
+  font: inherit;
+}
+
 /*
  * Confirmaciones portaleadas: colores literales + !important.
  * Evita que text-muted-foreground / remaps de text-white ganen el cascada.

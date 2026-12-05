@@ -88,6 +88,7 @@ delivery_routes (driver_user_id, warehouse_id)   ← ENTREGA
 
 - Cascarón con identidad visual (plantilla navy/rojo), login compartido, proxy.
 - Lectura real: establecimientos (`customers` + geo), visitas (`sales_visits`), mapa (solo coords válidas), KPIs derivados.
+- **Mapa OSM (Leaflet):** `/logistica/mapa` + dashboard; capa check-ins; escritura GPS vía `upsertCustomerLocation` (clic / coords / geolocalización).
 - Estados vacíos honestos (sin datos inventados).
 - Stubs: vendedores, rutas, reportes (UI pendiente de datos/operación).
 

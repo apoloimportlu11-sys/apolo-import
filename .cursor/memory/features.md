@@ -1,6 +1,9 @@
 # Features
 
 ## Completed
+- Hub monitoreo `/logistica` Fase 1 (2026-12-05): home reorientado a supervisión — KPIs (hoy/7d/pendientes/fallidas/GPS/vendedores), Atención accionable, feed de reportes, outcomes, ranking, mapa preview. Componentes `MonitorKpiStrip` + `MonitorAlerts`. Sin designación aún (Fases 2–5).
+- Visitas operativas `/logistica/visitas` (2026-12-05): alta/edición con establecimiento, outcome, notas y check-in GPS (`createSalesVisit` / `updateSalesVisit`). UI `FieldVisitForm`; vendor solo edita propias; deep-link `?customer=` desde ficha del mapa («Registrar visita»). Sin borrado ni fotos en este pase.
+- Mapa de campo `/logistica/mapa` (2026-12-05): Leaflet + OpenStreetMap + **clusters** (`leaflet.markercluster`), filtros (locales/check-ins/precisión/zona), ficha rica (GPS, visitas, acciones). Asignar/Eliminar GPS, Registrar todos (`/api/logistica/geocode`). Precisión en `reference_note` (`geo:*`). Deps: `leaflet`, `leaflet.markercluster`. Cartera: 162/162.
 - Nosotros → Valtrom: sim 3D con falla → extracción → instalación Valtrom → marcha óptima (explode 3D + panel de pasos + cambio gráfico); tarjeta al tamaño de Apolo/Overts. `v8-brand.html?brand=valtrom`, `about.tsx` (2026-11-30).
 - Overts catálogo completo: 74 productos / 138 presentaciones; al filtrar Overts las 23 secciones salen en orden del JSON (`catalog_category`). `overts-catalog-order.ts` + sync `scripts/sync-overts-catalog.js` (2026-11-28).
 - Amalie catálogo: 10 productos / 13 presentaciones, 7 categorías en orden del JSON. Sync `scripts/sync-amalie-catalog.js` + `amalie-catalog-order.ts` + `amalie-catalog-seed.ts` (2026-11-28).

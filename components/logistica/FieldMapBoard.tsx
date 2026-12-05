@@ -1,143 +1,249 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ExternalLink } from "lucide-react";
-import type { FieldMapPoint } from "@/lib/logistics/field-read";
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useState } from "react";
+import { MapPinned, X } from "lucide-react";
+import type { FieldMapPoint, SalesVisit } from "@/lib/logistics/field-read";
+import type { FieldVisitPin } from "@/components/logistica/FieldMapCanvas";
+import FieldMapFilters, {
+  DEFAULT_MAP_FILTERS,
+  type FieldMapFilterState,
+} from "@/components/logistica/FieldMapFilters";
+import FieldMapPointSheet from "@/components/logistica/FieldMapPointSheet";
+import { isApproximatePrecision } from "@/lib/logistics/map-geo";
 
-function project(
-  points: FieldMapPoint[],
-  point: FieldMapPoint
-): { left: number; top: number } {
-  const lats = points.map((p) => p.lat);
-  const lngs = points.map((p) => p.lng);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs);
-  const maxLng = Math.max(...lngs);
-  const latSpan = maxLat - minLat || 1;
-  const lngSpan = maxLng - minLng || 1;
-  return {
-    left: 8 + ((point.lng - minLng) / lngSpan) * 84,
-    top: 8 + ((maxLat - point.lat) / latSpan) * 84,
-  };
+const FieldMapCanvas = dynamic(
+  () => import("@/components/logistica/FieldMapCanvas"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[320px] items-center justify-center rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-subtle)] text-sm text-[var(--logistica-muted)] sm:h-[420px]">
+        Cargando mapa…
+      </div>
+    ),
+  }
+);
+
+function matchesPrecision(
+  point: FieldMapPoint,
+  precision: FieldMapFilterState["precision"]
+) {
+  if (precision === "all") return true;
+  if (precision === "exact") return point.geoPrecision === "street";
+  return isApproximatePrecision(point.geoPrecision);
 }
 
-export default function FieldMapBoard({ points }: { points: FieldMapPoint[] }) {
-  const [selectedId, setSelectedId] = useState<string | null>(
+export default function FieldMapBoard({
+  points,
+  visitPins = [],
+  visits = [],
+  heightClassName,
+  pickMode = false,
+  draftPin = null,
+  onMapClick,
+  selectedId: controlledSelectedId,
+  onSelect,
+  onDeleteSelected,
+  onAssignSelected,
+  onClearDraft,
+  deleting = false,
+  showList = true,
+  filterMode = "full",
+}: {
+  points: FieldMapPoint[];
+  visitPins?: FieldVisitPin[];
+  visits?: SalesVisit[];
+  heightClassName?: string;
+  pickMode?: boolean;
+  draftPin?: { lat: number; lng: number } | null;
+  onMapClick?: (lat: number, lng: number) => void;
+  selectedId?: string | null;
+  onSelect?: (locationId: string) => void;
+  onDeleteSelected?: (point: FieldMapPoint) => void;
+  onAssignSelected?: (point: FieldMapPoint) => void;
+  onClearDraft?: () => void;
+  deleting?: boolean;
+  showList?: boolean;
+  filterMode?: "full" | "compact" | "none";
+}) {
+  const [filters, setFilters] = useState<FieldMapFilterState>(DEFAULT_MAP_FILTERS);
+  const [internalSelected, setInternalSelected] = useState<string | null>(
     points[0]?.locationId ?? null
   );
 
+  const zones = useMemo(() => {
+    const set = new Set<string>();
+    for (const point of points) {
+      const zone = (point.zone || "").trim();
+      if (zone) set.add(zone);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, "es"));
+  }, [points]);
+
+  const filteredPoints = useMemo(() => {
+    return points.filter((point) => {
+      if (!matchesPrecision(point, filters.precision)) return false;
+      if (filters.zone && (point.zone || "").trim() !== filters.zone) {
+        return false;
+      }
+      return true;
+    });
+  }, [points, filters.precision, filters.zone]);
+
+  const visibleVisitPins = filters.showVisits ? visitPins : [];
+
+  useEffect(() => {
+    if (controlledSelectedId !== undefined) return;
+    if (
+      filteredPoints.length > 0 &&
+      !filteredPoints.some((p) => p.locationId === internalSelected)
+    ) {
+      setInternalSelected(filteredPoints[0].locationId);
+    }
+    if (filteredPoints.length === 0) setInternalSelected(null);
+  }, [filteredPoints, internalSelected, controlledSelectedId]);
+
+  const selectedId =
+    controlledSelectedId !== undefined ? controlledSelectedId : internalSelected;
+
   const selected = useMemo(
-    () => points.find((p) => p.locationId === selectedId) ?? points[0] ?? null,
-    [points, selectedId]
+    () => filteredPoints.find((p) => p.locationId === selectedId) ?? null,
+    [filteredPoints, selectedId]
   );
 
-  if (points.length === 0) return null;
+  useEffect(() => {
+    if (controlledSelectedId === undefined) return;
+    if (
+      filteredPoints.length > 0 &&
+      !filteredPoints.some((p) => p.locationId === controlledSelectedId)
+    ) {
+      onSelect?.(filteredPoints[0].locationId);
+    }
+  }, [filteredPoints, controlledSelectedId, onSelect]);
+
+  const lastVisitByCustomer = useMemo(() => {
+    const map = new Map<string, SalesVisit>();
+    for (const visit of visits) {
+      const prev = map.get(visit.customer_id);
+      if (!prev || visit.visited_at > prev.visited_at) {
+        map.set(visit.customer_id, visit);
+      }
+    }
+    return map;
+  }, [visits]);
+
+  const handleSelect = (id: string) => {
+    if (controlledSelectedId === undefined) setInternalSelected(id);
+    onSelect?.(id);
+  };
 
   return (
     <div className="space-y-4">
-      <div className="relative overflow-hidden rounded-2xl border border-[var(--logistica-line)] bg-[var(--logistica-surface)]">
-        <div
-          className="relative h-[280px] w-full sm:h-[360px]"
-          style={{
-            backgroundImage:
-              "linear-gradient(to right, color-mix(in oklab, var(--logistica-line) 70%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in oklab, var(--logistica-line) 70%, transparent) 1px, transparent 1px)",
-            backgroundSize: "32px 32px",
-            backgroundColor: "var(--logistica-subtle)",
+      {filterMode !== "none" ? (
+        <FieldMapFilters
+          value={filters}
+          onChange={setFilters}
+          zones={zones}
+          compact={filterMode === "compact"}
+          counts={{
+            establishments: points.length,
+            visits: visitPins.length,
+            visibleEstablishments: filteredPoints.length,
           }}
-        >
-          <p className="absolute left-3 top-3 rounded-full bg-[var(--logistica-surface)]/90 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--logistica-muted)]">
-            {points.length} ubicaciones con GPS
+        />
+      ) : null}
+
+      <div className="overflow-hidden rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--logistica-line)] px-3 py-2">
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--logistica-muted)]">
+            <MapPinned className="size-3.5 text-[var(--logistica-red)]" />
+            {filters.showEstablishments ? filteredPoints.length : 0} locales ·{" "}
+            {visibleVisitPins.length} check-ins
+            {pickMode ? " · clic para fijar pin" : ""}
           </p>
-          {points.map((point, index) => {
-            const pos = project(points, point);
-            const active = selected?.locationId === point.locationId;
-            return (
-              <button
-                key={point.locationId}
-                type="button"
-                aria-label={`${point.customerName} (${point.lat}, ${point.lng})`}
-                aria-pressed={active}
-                className={`absolute z-10 flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[10px] font-bold transition duration-100 ${
-                  active
-                    ? "border-[var(--logistica-cta)] bg-[var(--logistica-cta)] text-[var(--logistica-on-cta)]"
-                    : "border-[var(--logistica-line)] bg-[var(--logistica-surface)] text-[var(--logistica-ink)]"
-                }`}
-                style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
-                onClick={() => setSelectedId(point.locationId)}
-              >
-                {index + 1}
-              </button>
-            );
-          })}
+          <p className="text-[10px] uppercase tracking-wide text-[var(--logistica-faint)]">
+            OpenStreetMap · clusters
+          </p>
         </div>
 
+        <FieldMapCanvas
+          points={filteredPoints}
+          visitPins={visibleVisitPins}
+          selectedId={selected?.locationId ?? null}
+          onSelect={handleSelect}
+          heightClassName={heightClassName}
+          pickMode={pickMode}
+          draftPin={draftPin}
+          onMapClick={onMapClick}
+          showEstablishments={filters.showEstablishments}
+          showVisits={filters.showVisits}
+        />
+
+        {draftPin ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--logistica-line)] bg-[var(--logistica-red-soft)]/40 px-4 py-2.5">
+            <p className="text-xs font-medium text-[var(--logistica-ink)]">
+              Pin borrador · {draftPin.lat.toFixed(6)}, {draftPin.lng.toFixed(6)}
+            </p>
+            {onClearDraft ? (
+              <button
+                type="button"
+                onClick={onClearDraft}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] px-2 py-1 text-xs font-semibold"
+              >
+                <X className="size-3.5" />
+                Quitar pin
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
         {selected ? (
-          <div className="space-y-3 border-t border-[var(--logistica-line)] p-4">
-            <div>
-              <p className="font-heading text-base font-semibold">
-                {selected.customerName}
-              </p>
-              <p className="text-sm text-[var(--logistica-muted)]">
-                {[selected.label, selected.address, selected.city]
-                  .filter(Boolean)
-                  .join(" · ") || "Sin dirección registrada"}
-              </p>
-              <p className="mt-1 font-mono text-xs text-[var(--logistica-faint)]">
-                {selected.lat.toFixed(6)}, {selected.lng.toFixed(6)}
-              </p>
-            </div>
-
-            <div className="overflow-hidden rounded-xl border border-[var(--logistica-line)]">
-              <iframe
-                title={`Mapa de ${selected.customerName}`}
-                className="h-48 w-full bg-[var(--logistica-subtle)]"
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-                src={`https://www.openstreetmap.org/export/embed.html?bbox=${
-                  selected.lng - 0.01
-                }%2C${selected.lat - 0.008}%2C${selected.lng + 0.01}%2C${
-                  selected.lat + 0.008
-                }&layer=mapnik&marker=${selected.lat}%2C${selected.lng}`}
-              />
-            </div>
-
-            <a
-              href={selected.mapsUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--logistica-red)] underline-offset-2 hover:underline"
-            >
-              Abrir en Google Maps
-              <ExternalLink className="size-3.5" />
-            </a>
+          <div className="border-t border-[var(--logistica-line)] p-4">
+            <FieldMapPointSheet
+              point={selected}
+              lastVisit={lastVisitByCustomer.get(selected.customerId) ?? null}
+              deleting={deleting}
+              onDelete={onDeleteSelected}
+              onAssign={onAssignSelected}
+            />
+          </div>
+        ) : filteredPoints.length === 0 &&
+          visibleVisitPins.length === 0 &&
+          !draftPin ? (
+          <div className="border-t border-[var(--logistica-line)] px-4 py-3 text-sm text-[var(--logistica-muted)]">
+            Sin resultados con los filtros actuales. Ajusta zona/precisión o
+            registra GPS.
           </div>
         ) : null}
       </div>
 
-      <ul className="divide-y divide-[var(--logistica-line)] overflow-hidden rounded-2xl border border-[var(--logistica-line)] bg-[var(--logistica-surface)]">
-        {points.map((point, index) => (
-          <li key={point.locationId}>
-            <button
-              type="button"
-              className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-[var(--logistica-subtle)]"
-              onClick={() => setSelectedId(point.locationId)}
-            >
-              <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--logistica-red-soft)] text-[11px] font-bold text-[var(--logistica-red)]">
-                {index + 1}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">
-                  {point.customerName}
+      {showList && filteredPoints.length > 0 ? (
+        <ul className="divide-y divide-[var(--logistica-line)] overflow-hidden rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)]">
+          {filteredPoints.slice(0, 80).map((point, index) => (
+            <li key={point.locationId}>
+              <button
+                type="button"
+                className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-[var(--logistica-subtle)]"
+                onClick={() => handleSelect(point.locationId)}
+              >
+                <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--logistica-red-soft)] text-[11px] font-bold text-[var(--logistica-red)]">
+                  {index + 1}
                 </span>
-                <span className="block truncate text-xs text-[var(--logistica-muted)]">
-                  {point.city || point.address || point.label}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">
+                    {point.customerName}
+                  </span>
+                  <span className="block truncate text-xs text-[var(--logistica-muted)]">
+                    {[point.zone, point.city, point.address]
+                      .filter(Boolean)
+                      .join(" · ") || point.label}
+                  </span>
                 </span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

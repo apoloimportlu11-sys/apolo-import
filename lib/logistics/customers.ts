@@ -855,6 +855,17 @@
     return (data || []) as CustomerLocation[];
   }
 
+  export async function deleteCustomerLocation(
+    supabase: SupabaseClient,
+    locationId: string
+  ) {
+    const { error } = await supabase
+      .from("customer_locations")
+      .delete()
+      .eq("id", locationId);
+    if (error) throw error;
+  }
+
   /**
    * Alta/edición de ubicación.
    *
@@ -1021,6 +1032,43 @@
     if (error) throw error;
     if (!data) {
       throw new Error("No se pudo registrar la visita (RLS)");
+    }
+    return data as SalesVisit;
+  }
+
+  export async function updateSalesVisit(
+    supabase: SupabaseClient,
+    id: string,
+    input: {
+      outcome?: VisitOutcome;
+      notes?: string | null;
+      checkin_lat?: number | null;
+      checkin_lng?: number | null;
+      visited_at?: string;
+      location_id?: string | null;
+    }
+  ) {
+    const payload: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (input.outcome !== undefined) payload.outcome = input.outcome;
+    if (input.notes !== undefined) payload.notes = input.notes?.trim() || null;
+    if (input.checkin_lat !== undefined) payload.checkin_lat = input.checkin_lat;
+    if (input.checkin_lng !== undefined) payload.checkin_lng = input.checkin_lng;
+    if (input.visited_at !== undefined) payload.visited_at = input.visited_at;
+    if (input.location_id !== undefined) {
+      payload.location_id = input.location_id || null;
+    }
+
+    const { data, error } = await supabase
+      .from("sales_visits")
+      .update(payload)
+      .eq("id", id)
+      .select("*")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      throw new Error("No se pudo actualizar la visita (RLS o no existe)");
     }
     return data as SalesVisit;
   }

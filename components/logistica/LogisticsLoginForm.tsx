@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
@@ -10,7 +11,6 @@ import {
   defaultLogisticsPath,
   isLogisticsRole,
 } from "@/lib/logistics-access";
-
 function safeLogisticsNext(raw: string | null): string | null {
   if (!raw) return null;
   if (!raw.startsWith("/logistica")) return null;
@@ -132,18 +132,16 @@ export default function LogisticsLoginForm() {
 
       <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-6 shadow-sm sm:p-8">
         <div className="mb-4 flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-md bg-[var(--logistica-cta)] text-[var(--logistica-on-cta)]">
-            <svg
-              className="h-5 w-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              aria-hidden
-            >
-              <path d="M12 2L3 20h4.5l4.5-9.5L16.5 20H21L12 2z" />
-              <path d="M7.5 15h9" />
-            </svg>
+          <div className="flex size-10 items-center justify-center overflow-hidden rounded-md bg-black p-0.5">
+            <Image
+              src="/icon.png"
+              alt="Apolo Lubricants"
+              width={40}
+              height={40}
+              className="h-full w-full object-contain"
+              unoptimized
+              priority
+            />
           </div>
           <div>
             <p className="font-heading text-[15px] font-semibold tracking-tight text-[var(--logistica-brand-title)]">

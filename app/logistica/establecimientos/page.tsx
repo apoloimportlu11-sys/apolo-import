@@ -1,8 +1,9 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ExternalLink, MapPin, RefreshCw, Search } from "lucide-react";
+import { Crosshair, ExternalLink, MapPin, RefreshCw, Search } from "lucide-react";
 import { createBrowserSupabase } from "@/lib/supabase-client";
 import { useAdminRole } from "@/hooks/use-admin-role";
 import {
@@ -181,9 +182,13 @@ function EstablecimientosContent() {
                     <ExternalLink className="size-3" />
                   </a>
                 ) : (
-                  <span className="rounded border border-[var(--logistica-line)] px-2.5 py-1.5 text-xs text-[var(--logistica-faint)]">
-                    Sin coordenadas
-                  </span>
+                  <Link
+                    href={`/logistica/mapa?assign=${encodeURIComponent(row.id)}`}
+                    className="inline-flex items-center gap-1.5 rounded border border-[var(--logistica-line)] px-2.5 py-1.5 text-xs font-semibold text-[var(--logistica-ink)] hover:bg-[var(--logistica-subtle)]"
+                  >
+                    <Crosshair className="size-3.5 text-[var(--logistica-red)]" />
+                    Fijar GPS
+                  </Link>
                 )}
               </div>
             </li>

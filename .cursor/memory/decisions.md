@@ -80,3 +80,12 @@
 - **Alternatives**: Seguir con parches Tailwind ad hoc
 - **Trade-offs**: Catálogo/carrito de pedidos queda empty hasta sync de productos; GPS ilustrativo
 - **Files affected**: `mobile/src/**`, `@fontsource/manrope`
+
+## [DEC-011] `/logistica` = hub de monitoreo y designación
+- **Date**: 2026-12-05
+- **Choice**: El home `/logistica` (y el panel de rol admin/supervisor) es **monitoreo + asignación**: reportes de visitas/ventas, designar rutas a vendedores, cartera de establecimientos, repartidores. No es la herramienta primaria de check-in de campo del vendedor.
+- **Reason**: Separar operación de campo (app/móvil o flujos vendor) del centro de control logístico.
+- **Alternatives**: Mezclar alta de visitas de campo y monitoreo en el mismo hub (estado actual parcial).
+- **Trade-offs**: Algunas pantallas actuales (p. ej. visitas operativas con alta GPS) pueden quedar como transición o moverse a rol vendor/móvil; el dashboard debe pivotar a KPIs, colas de reportes y acciones de asignación.
+- **Files affected**: `app/logistica/**`, `components/logistica/**` (evolución futura)
+- **Fases**: 1 monitoreo (hecho) → 2 rutas → 3 cartera → 4 campo vendor aparte → 5 repartidores

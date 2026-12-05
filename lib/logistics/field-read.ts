@@ -11,9 +11,15 @@ import {
   type VisitOutcome,
 } from "@/lib/logistics/customers";
 import { isLogisticsSchemaMissing } from "@/lib/logistics/warehouses";
+import {
+  isValidMapCoord,
+  parseGeoPrecisionNote,
+  type GeoPrecision,
+} from "@/lib/logistics/map-geo";
 
 export { VISIT_OUTCOME_LABELS, isLogisticsSchemaMissing, mapsUrl };
 export type { CrmCustomer, CustomerLocation, SalesVisit, VisitOutcome };
+export type { GeoPrecision };
 
 export type FieldReadScope = {
   role?: StaffRole | null;
@@ -27,10 +33,12 @@ export type FieldMapPoint = {
   label: string;
   address?: string | null;
   city?: string | null;
+  zone?: string | null;
   lat: number;
   lng: number;
   isPrimary: boolean;
   mapsUrl: string;
+  geoPrecision: GeoPrecision;
 };
 
 export type SellerRankRow = {
@@ -38,6 +46,17 @@ export type SellerRankRow = {
   sellerName: string;
   visits: number;
   completed: number;
+};
+
+export type FieldVisitCheckinPin = {
+  visitId: string;
+  customerId: string;
+  customerName: string;
+  lat: number;
+  lng: number;
+  outcome: VisitOutcome;
+  outcomeLabel: string;
+  visitedAt: string;
 };
 
 export type FieldDashboardStats = {
@@ -57,6 +76,7 @@ export type FieldDashboardStats = {
   sellerRanking: SellerRankRow[];
   recentVisits: SalesVisit[];
   mapPoints: FieldMapPoint[];
+  visitCheckins: FieldVisitCheckinPin[];
   portfolioEmpty: boolean;
   schemaMissing: boolean;
 };
@@ -66,11 +86,7 @@ const FAILED_OUTCOMES: VisitOutcome[] = ["no_encontrado", "cancelada"];
 const PENDING_OUTCOMES: VisitOutcome[] = ["programada"];
 
 function isValidCoord(lat: unknown, lng: unknown): lat is number {
-  if (typeof lat !== "number" || typeof lng !== "number") return false;
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
-  if (lat === 0 && lng === 0) return false;
-  return true;
+  return isValidMapCoord(lat, lng);
 }
 
 function startOfTodayIso() {
@@ -119,7 +135,7 @@ function mapPointsFromRows(
   establishments: CrmCustomer[]
 ): FieldMapPoint[] {
   const allowedIds = new Set(establishments.map((c) => c.id));
-  const nameById = new Map(establishments.map((c) => [c.id, c.name]));
+  const byId = new Map(establishments.map((c) => [c.id, c]));
   if (allowedIds.size === 0) return [];
 
   const points: FieldMapPoint[] = [];
@@ -129,17 +145,23 @@ function mapPointsFromRows(
     const lat = Number(row.lat);
     const lng = Number(row.lng);
     if (!isValidCoord(lat, lng)) continue;
+    const customer = byId.get(customerId);
+    const rowCity = (row.city as string | null) ?? null;
     points.push({
       locationId: String(row.id),
       customerId,
-      customerName: nameById.get(customerId) || "Establecimiento",
+      customerName: customer?.name || "Establecimiento",
       label: String(row.label || "Principal"),
-      address: (row.address as string | null) ?? null,
-      city: (row.city as string | null) ?? null,
+      address: (row.address as string | null) ?? customer?.address ?? null,
+      city: rowCity || customer?.city || null,
+      zone: customer?.zone ?? null,
       lat,
       lng,
       isPrimary: Boolean(row.is_primary),
       mapsUrl: mapsUrl(lat, lng),
+      geoPrecision: parseGeoPrecisionNote(
+        (row.reference_note as string | null) ?? null
+      ),
     });
   }
 
@@ -153,7 +175,7 @@ async function selectCustomerLocations(
 ) {
   const { data, error } = await supabase
     .from("customer_locations")
-    .select("id,customer_id,label,address,city,lat,lng,is_primary")
+    .select("id,customer_id,label,address,city,lat,lng,is_primary,reference_note")
     .not("lat", "is", null)
     .not("lng", "is", null)
     .limit(limit);
@@ -181,6 +203,37 @@ export async function fetchFieldMapPoints(
   return mapPointsFromRows(rows, establishments);
 }
 
+/** Check-ins GPS de visitas (capa auxiliar en el mapa). */
+export async function fetchFieldVisitCheckins(
+  supabase: SupabaseClient,
+  scope: FieldReadScope,
+  options?: { limit?: number; visits?: SalesVisit[] }
+): Promise<FieldVisitCheckinPin[]> {
+  const visits =
+    options?.visits ??
+    (await fetchFieldVisits(supabase, scope, {
+      limit: options?.limit ?? 200,
+    }));
+
+  const pins: FieldVisitCheckinPin[] = [];
+  for (const visit of visits) {
+    const lat = Number(visit.checkin_lat);
+    const lng = Number(visit.checkin_lng);
+    if (!isValidCoord(lat, lng)) continue;
+    pins.push({
+      visitId: visit.id,
+      customerId: visit.customer_id,
+      customerName: visit.customer?.name || "Visita",
+      lat,
+      lng,
+      outcome: visit.outcome,
+      outcomeLabel: VISIT_OUTCOME_LABELS[visit.outcome] || visit.outcome,
+      visitedAt: visit.visited_at,
+    });
+  }
+  return pins;
+}
+
 /** Indicadores derivados solo de lecturas existentes. */
 export async function fetchFieldDashboardStats(
   supabase: SupabaseClient,
@@ -190,6 +243,7 @@ export async function fetchFieldDashboardStats(
   let establishments: CrmCustomer[] = [];
   let visits: SalesVisit[] = [];
   let mapPoints: FieldMapPoint[] = [];
+  let visitCheckins: FieldVisitCheckinPin[] = [];
 
   try {
     const [nextEstablishments, nextVisits] = await Promise.all([
@@ -200,6 +254,9 @@ export async function fetchFieldDashboardStats(
     visits = nextVisits;
     mapPoints = await fetchFieldMapPoints(supabase, scope, {
       establishments: nextEstablishments,
+    });
+    visitCheckins = await fetchFieldVisitCheckins(supabase, scope, {
+      visits: nextVisits,
     });
   } catch (e: unknown) {
     const err = e as { message?: string };
@@ -285,6 +342,7 @@ export async function fetchFieldDashboardStats(
     sellerRanking,
     recentVisits: visits.slice(0, 8),
     mapPoints,
+    visitCheckins,
     portfolioEmpty:
       scope.role === "vendor" && establishments.length === 0 && !schemaMissing,
     schemaMissing,

@@ -1,0 +1,103 @@
+"use client";
+
+export type MapPrecisionFilter = "all" | "exact" | "approx";
+
+export type FieldMapFilterState = {
+  showEstablishments: boolean;
+  showVisits: boolean;
+  precision: MapPrecisionFilter;
+  zone: string;
+};
+
+export const DEFAULT_MAP_FILTERS: FieldMapFilterState = {
+  showEstablishments: true,
+  showVisits: true,
+  precision: "all",
+  zone: "",
+};
+
+export default function FieldMapFilters({
+  value,
+  onChange,
+  zones,
+  counts,
+  compact = false,
+}: {
+  value: FieldMapFilterState;
+  onChange: (next: FieldMapFilterState) => void;
+  zones: string[];
+  counts: {
+    establishments: number;
+    visits: number;
+    visibleEstablishments: number;
+  };
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-2 ${
+        compact ? "" : "rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-3"
+      }`}
+    >
+      <label className="inline-flex items-center gap-1.5 rounded-md border border-[var(--logistica-line)] px-2.5 py-1.5 text-xs font-semibold">
+        <input
+          type="checkbox"
+          checked={value.showEstablishments}
+          onChange={(e) =>
+            onChange({ ...value, showEstablishments: e.target.checked })
+          }
+          className="accent-[var(--logistica-cta)]"
+        />
+        Locales ({counts.visibleEstablishments}/{counts.establishments})
+      </label>
+
+      <label className="inline-flex items-center gap-1.5 rounded-md border border-[var(--logistica-line)] px-2.5 py-1.5 text-xs font-semibold">
+        <input
+          type="checkbox"
+          checked={value.showVisits}
+          onChange={(e) => onChange({ ...value, showVisits: e.target.checked })}
+          className="accent-[var(--logistica-cta)]"
+        />
+        Check-ins ({counts.visits})
+      </label>
+
+      {!compact ? (
+        <>
+          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--logistica-muted)]">
+            Precisión
+            <select
+              value={value.precision}
+              onChange={(e) =>
+                onChange({
+                  ...value,
+                  precision: e.target.value as MapPrecisionFilter,
+                })
+              }
+              className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-canvas)] px-2 py-1.5 text-xs font-semibold text-[var(--logistica-ink)] outline-none"
+            >
+              <option value="all">Todas</option>
+              <option value="exact">Exacta</option>
+              <option value="approx">Aproximada</option>
+            </select>
+          </label>
+
+          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--logistica-muted)]">
+            Zona
+            <select
+              value={value.zone}
+              onChange={(e) => onChange({ ...value, zone: e.target.value })}
+              className="max-w-[10rem] rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-canvas)] px-2 py-1.5 text-xs font-semibold text-[var(--logistica-ink)] outline-none"
+            >
+              <option value="">Todas</option>
+              {zones.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      ) : null}
+    </div>
+  );
+}
