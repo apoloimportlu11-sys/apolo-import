@@ -154,7 +154,9 @@ export default function FieldMapCanvas({
     const visitLayer = L.layerGroup();
     const draftLayer = L.layerGroup();
 
-    map.addLayer(establishmentCluster);
+    // leaflet.markercluster@2 tipa FeatureGroup al estilo Leaflet 2; con @types/leaflet (1.9)
+    // MarkerClusterGroup no se ve como Layer — el runtime sí lo es.
+    map.addLayer(establishmentCluster as unknown as L.Layer);
     map.addLayer(visitLayer);
     map.addLayer(draftLayer);
 
