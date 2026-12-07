@@ -92,7 +92,7 @@ export default function LogisticaVendedoresPage() {
       setSchemaMissing(false);
       setPhotoPending(photosPending);
       setRows(
-        ((data || []) as Array<Omit<StaffRow, "hire_date" | "photo_url"> & Partial<Pick<StaffRow, "hire_date" | "photo_url">>>).map(
+        ((data || []) as unknown as Array<Omit<StaffRow, "hire_date" | "photo_url"> & Partial<Pick<StaffRow, "hire_date" | "photo_url">>>).map(
           (row) => ({ ...row, hire_date: row.hire_date ?? null, photo_url: row.photo_url ?? null })
         )
       );
