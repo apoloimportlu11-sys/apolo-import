@@ -1,13 +1,49 @@
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ErrorState } from '../../components/feedback/Status.tsx'
 import { Icon } from '../../components/ui/Icon.tsx'
-import { initials } from '../../components/ui/initials.ts'
+import { useAuth } from '../../hooks/useAuth.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
+import { saveCustomerCard, uploadCustomerPhoto } from '../../services/establishment.ts'
+import { getSupabase } from '../../services/supabase.ts'
 
 export function CustomerProfilePage() {
   const { customerId } = useParams()
-  const { findCustomer } = usePortfolio()
+  const { profile } = useAuth()
+  const { findCustomer, refresh } = usePortfolio()
   const customer = findCustomer(customerId)
+  const [name, setName] = useState('')
+  const [contact, setContact] = useState('')
+  const [phone, setPhone] = useState('')
+  const [address, setAddress] = useState('')
+  const [zone, setZone] = useState('')
+  const [city, setCity] = useState('')
+  const [notes, setNotes] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+
+  useEffect(() => {
+    if (!customer) return
+    setName(customer.tradeName)
+    setContact(customer.contact === '—' ? '' : customer.contact)
+    setPhone(customer.phone)
+    setAddress(customer.address)
+    setZone(customer.zone === 'Sin zona' ? '' : customer.zone)
+    setCity(customer.city)
+  }, [customer])
+
+  useEffect(() => {
+    if (!file) {
+      setPreview(null)
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
 
   if (!customer) {
     return (
@@ -25,14 +61,41 @@ export function CustomerProfilePage() {
     )
   }
 
-  const rows: [string, string][] = [
-    ['Contacto', customer.contact || '—'],
-    ['Zona', customer.zone || '—'],
-    ['Ciudad', customer.city || '—'],
-    ['Teléfono', customer.phone || '—'],
-    ['Dirección', customer.address || '—'],
-    ['Documento', customer.documentId || '—'],
-  ]
+  const photo = preview || customer.photoUrl
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    const supabase = getSupabase()
+    if (!supabase || !profile || !customer) return
+    if (!file && !customer.photoUrl) {
+      setError('Toma la foto del establecimiento para marcar la visita.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      const photoUrl = file ? await uploadCustomerPhoto(supabase, customer.id, file) : customer.photoUrl
+      await saveCustomerCard(supabase, {
+        sellerId: profile.id,
+        customerId: customer.id,
+        name,
+        contact,
+        phone,
+        address,
+        zone,
+        city,
+        photoUrl,
+        notes,
+      })
+      setSaved(true)
+      setFile(null)
+      await refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar la ficha.')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <section className="ap-screen">
@@ -43,60 +106,76 @@ export function CustomerProfilePage() {
               <Icon name="chevronLeft" className="od-icon i-20" />
             </Link>
             <div>
-              <p className="ap-eyebrow">Ficha de cliente</p>
+              <p className="ap-eyebrow">Datos del local</p>
               <h1 className="ap-title ap-title-sm">{customer.tradeName}</h1>
             </div>
           </div>
         </div>
       </header>
 
-      <div className="ap-card ap-pad-lg">
-        <div className="ap-profile-card">
-          <span className="ap-avatar lg red">{initials(customer.tradeName)}</span>
-          <div>
-            <p className="ap-profile-name">{customer.tradeName}</p>
-            <p className="ap-profile-role">{customer.zone}</p>
-            <span className="ap-status pending" style={{ marginTop: 8 }}>
-              Pendiente
-            </span>
-          </div>
-        </div>
-        <div className="ap-divider" />
-        <dl style={{ display: 'grid', gap: 10, margin: 0 }}>
-          {rows.map(([label, value]) => (
-            <div key={label} style={{ display: 'grid', gridTemplateColumns: '92px 1fr', gap: 8, fontSize: 14 }}>
-              <dt style={{ color: 'var(--ap-muted)', margin: 0 }}>{label}</dt>
-              <dd style={{ margin: 0, fontWeight: 600 }}>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-
-      <div className="ap-map-actions" style={{ marginTop: 14 }}>
-        {customer.phone ? (
-          <a className="ap-btn ap-btn-secondary" href={`tel:${customer.phone}`}>
-            <Icon name="phone" className="od-icon i-16" />
-            Llamar
-          </a>
+      <form className="ap-stack-12" onSubmit={onSubmit}>
+        {photo ? (
+          <img src={photo} alt="" style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 16 }} />
         ) : (
-          <button className="ap-btn ap-btn-secondary" type="button" disabled>
-            Sin teléfono
-          </button>
+          <p className="ap-sub">Esta ficha todavía no tiene foto del establecimiento.</p>
         )}
-        <Link className="ap-btn ap-btn-secondary" to="/mapa">
-          <Icon name="navigation" className="od-icon i-16" />
-          Cómo llegar
+        <label className="ap-btn ap-btn-secondary ap-btn-block">
+          {photo ? 'Cambiar foto del local' : 'Tomar foto del local'}
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            style={{ display: 'none' }}
+            onChange={(event) => {
+              setFile(event.target.files?.[0] || null)
+              setSaved(false)
+            }}
+          />
+        </label>
+        <Field label="Nombre comercial" value={name} onChange={setName} />
+        <Field label="Contacto" value={contact} onChange={setContact} />
+        <Field label="Teléfono" value={phone} onChange={setPhone} inputMode="tel" />
+        <Field label="Dirección" value={address} onChange={setAddress} />
+        <Field label="Zona" value={zone} onChange={setZone} />
+        <Field label="Ciudad" value={city} onChange={setCity} />
+        <div className="ap-field">
+          <label className="ap-label" htmlFor="local-notes">
+            Nota de la visita
+          </label>
+          <textarea id="local-notes" className="ap-textarea" value={notes} onChange={(event) => setNotes(event.target.value)} />
+        </div>
+        {customer.documentId ? <p className="ap-sub">Documento {customer.documentId}</p> : null}
+        {error ? <p className="ap-error is-visible">{error}</p> : null}
+        {saved ? <p className="ap-sub">Ficha guardada. La parada de hoy quedó como visitada.</p> : null}
+        <button className="ap-btn ap-btn-primary ap-btn-block" type="submit" disabled={saving}>
+          {saving ? 'Guardando…' : 'Guardar ficha y foto'}
+        </button>
+        <Link className="ap-btn ap-btn-secondary ap-btn-block" to={`/pedidos/nuevo?cliente=${customer.id}`}>
+          Registrar pedido
         </Link>
-      </div>
-
-      <div className="ap-stack-12" style={{ marginTop: 12 }}>
-        <Link className="ap-btn ap-btn-primary ap-btn-block" to={`/visitas/nueva?cliente=${customer.id}`}>
-          Registrar visita
-        </Link>
-        <Link className="ap-btn ap-btn-secondary ap-btn-block" to="/pedidos">
-          Crear pedido
-        </Link>
-      </div>
+      </form>
     </section>
+  )
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  inputMode,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  inputMode?: 'tel' | 'text'
+}) {
+  const id = label.toLowerCase().replace(/\s+/g, '-')
+  return (
+    <div className="ap-field">
+      <label className="ap-label" htmlFor={id}>
+        {label}
+      </label>
+      <input id={id} className="ap-input" inputMode={inputMode} value={value} onChange={(event) => onChange(event.target.value)} />
+    </div>
   )
 }

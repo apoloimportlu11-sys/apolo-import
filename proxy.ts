@@ -10,7 +10,7 @@ import {
   defaultLogisticsPath,
   isLogisticsRole,
 } from "@/lib/logistics-access";
-import { isLogisticsLoginPath } from "@/lib/staff-surfaces";
+import { isLogisticsPublicPath } from "@/lib/staff-surfaces";
 
 function redirectToAdminLogin(req: NextRequest) {
   const url = req.nextUrl.clone();
@@ -91,7 +91,7 @@ export async function proxy(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
 
   if (pathname.startsWith("/logistica")) {
-    if (isLogisticsLoginPath(pathname)) {
+    if (isLogisticsPublicPath(pathname)) {
       return NextResponse.next();
     }
 

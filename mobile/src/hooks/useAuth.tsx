@@ -16,6 +16,12 @@ export type StaffProfile = {
   email: string
   role: string
   isActive: boolean
+  phone: string
+  employeeCode: string
+  jobTitle: string
+  documentId: string
+  photoUrl: string
+  hireDate: string | null
 }
 
 type AuthContextValue = {
@@ -25,7 +31,7 @@ type AuthContextValue = {
   user: User | null
   profile: StaffProfile | null
   error: string | null
-  signIn: (email: string, password: string) => Promise<void>
+  signIn: (username: string, accessKey: string) => Promise<void>
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
 }
@@ -38,12 +44,14 @@ async function loadProfile(userId: string, email: string | undefined): Promise<S
 
   const { data, error } = await supabase
     .from('users')
-    .select('id,name,email,role,is_active')
+    .select('id,name,email,role,is_active,phone,employee_code,job_title,document_id,photo_url,hire_date')
     .eq('id', userId)
     .maybeSingle()
 
   if (error) throw error
   if (!data) return null
+
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 
   return {
     id: String(data.id),
@@ -51,6 +59,12 @@ async function loadProfile(userId: string, email: string | undefined): Promise<S
     email: String(data.email || email || ''),
     role: String(data.role || ''),
     isActive: data.is_active !== false,
+    phone: text(data.phone),
+    employeeCode: text(data.employee_code),
+    jobTitle: text(data.job_title),
+    documentId: text(data.document_id),
+    photoUrl: text(data.photo_url),
+    hireDate: data.hire_date ? String(data.hire_date) : null,
   }
 }
 
@@ -123,15 +137,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signIn = useCallback(async (username: string, accessKey: string) => {
     const supabase = getSupabase()
     if (!supabase) throw new Error('Configura mobile/.env con la URL y la clave anónima de Supabase')
     setError(null)
+    const code = username.trim().toUpperCase()
+    if (!code || code.includes('@')) {
+      throw new Error('Entra con el usuario que te dio el administrador, por ejemplo LUISFERCUNPAC753.')
+    }
+    const authEmail = `${code.toLowerCase()}@personal.apolo.invalid`
     const { data, error: signError } = await supabase.auth.signInWithPassword({
-      email: email.trim().toLowerCase(),
-      password,
+      email: authEmail,
+      password: accessKey.trim(),
     })
-    if (signError) throw signError
+    if (signError) {
+      const detail = signError.message || ''
+      if (/invalid login|invalid credentials|email/i.test(detail)) {
+        throw new Error('Usuario o clave incorrectos.')
+      }
+      throw new Error('No se pudo entrar. Revisa el usuario y la clave.')
+    }
     if (!data.user) throw new Error('No se obtuvo sesión')
 
     const next = await loadProfile(data.user.id, data.user.email)
@@ -139,9 +164,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabase.auth.signOut()
       throw new Error('Tu cuenta no está activa en Apolo')
     }
-    if (next.role !== 'vendor' && next.role !== 'supervisor' && next.role !== 'admin') {
+    if (!['vendor', 'supervisor', 'admin', 'repartidor'].includes(next.role)) {
       await supabase.auth.signOut()
-      throw new Error('Esta app es solo para vendedor, supervisor o admin')
+      throw new Error('Esta app es solo para el personal de campo')
     }
     setSession(data.session)
     setProfile(next)

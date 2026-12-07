@@ -20,6 +20,17 @@ export function CustomersPage() {
     )
   }, [customers, query])
 
+  const groups = useMemo(() => {
+    const buckets = new Map<string, typeof filtered>()
+    for (const customer of filtered) {
+      const zone = customer.zone || 'Sin zona'
+      const list = buckets.get(zone) || []
+      list.push(customer)
+      buckets.set(zone, list)
+    }
+    return [...buckets.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], 'es'))
+  }, [filtered])
+
   if (error) {
     return (
       <section className="ap-screen">
@@ -76,20 +87,27 @@ export function CustomersPage() {
         />
       ) : (
         <div className="ap-list" style={{ marginTop: 14 }}>
-          {filtered.map((customer) => (
-            <Link key={customer.id} className="ap-listrow" to={`/clientes/${customer.id}`}>
-              <span className="ap-avatar">{initials(customer.tradeName)}</span>
-              <span className="ap-client-main ap-fill">
-                <span className="ap-rowline">
-                  <span className="ap-client-name">{customer.tradeName}</span>
-                </span>
-                <span className="ap-client-meta">{customer.contact || 'Sin contacto'}</span>
-                <span className="ap-client-addr">{customer.zone}</span>
-              </span>
-              <span className="ap-chev">
-                <Icon name="chevronRight" className="od-icon i-18" />
-              </span>
-            </Link>
+          {groups.map(([zone, rows]) => (
+            <div key={zone}>
+              <p className="ap-eyebrow" style={{ margin: '14px 2px 8px' }}>
+                {zone} · {rows.length}
+              </p>
+              {rows.map((customer) => (
+                <Link key={customer.id} className="ap-listrow" to={`/clientes/${customer.id}`}>
+                  <span className="ap-avatar">{initials(customer.tradeName)}</span>
+                  <span className="ap-client-main ap-fill">
+                    <span className="ap-rowline">
+                      <span className="ap-client-name">{customer.tradeName}</span>
+                    </span>
+                    <span className="ap-client-meta">{customer.contact || 'Sin contacto'}</span>
+                    <span className="ap-client-addr">{customer.address || customer.city || zone}</span>
+                  </span>
+                  <span className="ap-chev">
+                    <Icon name="chevronRight" className="od-icon i-18" />
+                  </span>
+                </Link>
+              ))}
+            </div>
           ))}
         </div>
       )}

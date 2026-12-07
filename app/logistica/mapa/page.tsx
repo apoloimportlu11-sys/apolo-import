@@ -80,6 +80,8 @@ function LogisticaMapaContent() {
   const [bulkProgress, setBulkProgress] = useState<BulkProgress | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [focusName, setFocusName] = useState<string | null>(null);
+  const sellerFocus = searchParams.get("vendedor") || "";
 
   const canWrite =
     role === "admin" || role === "supervisor" || role === "vendor";
@@ -101,18 +103,42 @@ function LogisticaMapaContent() {
         fetchFieldVisits(supabase, scope, { limit: 300 }),
         fetchFieldEstablishmentsWithGeo(supabase, scope),
       ]);
+      let points = nextPoints;
+      let visitRows = nextVisitRows;
+      let listed = nextEstablishments;
+      if (sellerFocus) {
+        visitRows = nextVisitRows.filter((visit) => visit.seller_user_id === sellerFocus);
+        const now = new Date();
+        const routeDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        const routes = await supabase
+          .from("field_routes")
+          .select("id")
+          .eq("seller_user_id", sellerFocus)
+          .eq("route_date", routeDate)
+          .neq("status", "cancelada");
+        const customerIds = new Set(visitRows.map((visit) => visit.customer_id));
+        const routeIds = (routes.data || []).map((row) => row.id as string);
+        if (routeIds.length) {
+          const stops = await supabase.from("field_route_stops").select("customer_id").in("route_id", routeIds);
+          for (const stop of stops.data || []) customerIds.add(stop.customer_id as string);
+        }
+        points = nextPoints.filter((point) => customerIds.has(point.customerId));
+        listed = nextEstablishments.filter((row) => customerIds.has(row.id));
+        const seller = await supabase.from("users").select("name").eq("id", sellerFocus).maybeSingle();
+        setFocusName((seller.data?.name as string) || "este vendedor");
+      } else {
+        setFocusName(null);
+      }
       const nextVisitPins = await fetchFieldVisitCheckins(supabase, scope, {
-        visits: nextVisitRows,
+        visits: visitRows,
       });
-      setPoints(nextPoints);
-      setVisits(nextVisitRows);
+      setPoints(points);
+      setVisits(visitRows);
       setVisitPins(nextVisitPins);
-      setEstablishments(nextEstablishments);
+      setEstablishments(listed);
       setSchemaMissing(false);
       setSelectedId((prev) =>
-        nextPoints.some((p) => p.locationId === prev)
-          ? prev
-          : nextPoints[0]?.locationId ?? null
+        points.some((p) => p.locationId === prev) ? prev : points[0]?.locationId ?? null
       );
     } catch (e: unknown) {
       const err = e as { message?: string };
@@ -128,7 +154,7 @@ function LogisticaMapaContent() {
     } finally {
       setLoading(false);
     }
-  }, [supabase, role, userId, roleLoading]);
+  }, [supabase, role, userId, roleLoading, sellerFocus]);
 
   useEffect(() => {
     void load();
@@ -363,7 +389,9 @@ function LogisticaMapaContent() {
               Mapa en vivo
             </h1>
             <p className="mt-1 text-sm text-[var(--logistica-muted)]">
-              Locales con GPS y check-ins de visitas. Sin coordenadas inventadas.
+              {focusName
+                ? `Seguimiento de ${focusName}: ruta de hoy y puntos de sus visitas.`
+                : "Locales con GPS y check-ins de visitas. Sin coordenadas inventadas."}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

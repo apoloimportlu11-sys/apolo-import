@@ -134,6 +134,8 @@
     .ap-net-item.is-offline .ap-dot { background: var(--ap-red); }
     .ap-net-item.is-warn { color: var(--ap-amber); }
     .ap-net-item.is-warn .od-icon { color: var(--ap-amber); }
+    .ap-net-item.is-ok { color: var(--ap-green); }
+    .ap-net-item.is-ok .od-icon { color: var(--ap-green); }
 
     .ap-offline {
       flex: none;
@@ -595,6 +597,22 @@
     .ap-map-close { width: 32px; height: 32px; flex: none; border: 0; background: var(--ap-surface-2); border-radius: 9px; color: var(--ap-muted); display: grid; place-items: center; cursor: pointer; }
     .ap-map-meta { display: flex; gap: 12px; margin-top: 10px; }
     .ap-map-meta span { display: inline-flex; align-items: center; gap: 4px; font: 600 11px/1 var(--ap-font-body); color: var(--ap-muted); }
+
+    .ap-map-sheet-static { position: static; margin-top: 12px; }
+    .ap-leaflet { height: 420px; width: 100%; z-index: 0; }
+    .leaflet-container img { max-width: none; }
+    .ap-leaflet-pin {
+      display: grid; place-items: center;
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      border: 2px solid #27549b;
+      background: #fff;
+      color: #27549b;
+      font: 800 12px/1 var(--ap-font-display);
+      box-shadow: 0 6px 14px -6px rgba(23, 26, 32, 0.55);
+    }
+    .ap-leaflet-pin.is-stop { background: #c90012; border-color: #c90012; color: #fff; }
+    .ap-leaflet-pin.is-me { background: #27549b; border-color: #27549b; color: #fff; width: 18px; height: 18px; }
 
     /* ============================================================
        Catálogo y carrito

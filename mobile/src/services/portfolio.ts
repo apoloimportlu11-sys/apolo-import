@@ -10,6 +10,7 @@ type CustomerRow = {
   phone: string | null
   address: string | null
   document_id: string | null
+  photo_url: string | null
   is_active: boolean | null
   default_seller_id: string | null
 }
@@ -31,6 +32,7 @@ function mapCustomer(row: CustomerRow, lat: number | null, lng: number | null): 
     phone: row.phone?.trim() || '',
     address: row.address?.trim() || '',
     documentId: row.document_id?.trim() || '',
+    photoUrl: row.photo_url?.trim() || '',
     lat,
     lng,
   }
@@ -40,6 +42,9 @@ function mapCustomer(row: CustomerRow, lat: number | null, lng: number | null): 
  * Cartera del vendedor autenticado.
  * Une asignaciones + default_seller_id, igual que el panel web.
  */
+const customerColumns = 'id,name,contact_name,zone,city,phone,address,document_id,photo_url,is_active,default_seller_id'
+const customerColumnsLegacy = 'id,name,contact_name,zone,city,phone,address,document_id,is_active,default_seller_id'
+
 export async function fetchSellerPortfolio(
   supabase: SupabaseClient,
   sellerUserId: string,
@@ -49,33 +54,52 @@ export async function fetchSellerPortfolio(
       supabase.from('customer_assignments').select('customer_id').eq('seller_user_id', sellerUserId),
       supabase
         .from('customers')
-        .select(
-          'id,name,contact_name,zone,city,phone,address,document_id,is_active,default_seller_id',
-        )
+        .select(customerColumns)
         .eq('default_seller_id', sellerUserId)
         .neq('is_active', false),
     ])
 
   if (assignError) throw assignError
-  if (defaultError) throw defaultError
+  let defaults = byDefault
+  let defaultsError = defaultError
+  if (defaultError && /photo_url|schema cache|does not exist/i.test(defaultError.message)) {
+    const retry = await supabase
+      .from('customers')
+      .select(customerColumnsLegacy)
+      .eq('default_seller_id', sellerUserId)
+      .neq('is_active', false)
+    defaults = retry.data as typeof defaults
+    defaultsError = retry.error
+  }
+  if (defaultsError) throw defaultsError
 
   const ids = new Set<string>()
   for (const row of assignments || []) {
     if (row.customer_id) ids.add(String(row.customer_id))
   }
-  for (const row of byDefault || []) {
+  for (const row of defaults || []) {
     ids.add(String(row.id))
   }
 
   if (ids.size === 0) return []
 
   const idList = [...ids]
-  const { data: customers, error: customersError } = await supabase
+  let { data: customers, error: customersError } = await supabase
     .from('customers')
-    .select('id,name,contact_name,zone,city,phone,address,document_id,is_active,default_seller_id')
+    .select(customerColumns)
     .in('id', idList)
     .neq('is_active', false)
     .order('name', { ascending: true })
+  if (customersError && /photo_url|schema cache|does not exist/i.test(customersError.message)) {
+    const retry = await supabase
+      .from('customers')
+      .select(customerColumnsLegacy)
+      .in('id', idList)
+      .neq('is_active', false)
+      .order('name', { ascending: true })
+    customers = retry.data as typeof customers
+    customersError = retry.error
+  }
   if (customersError) throw customersError
 
   const { data: locations } = await supabase

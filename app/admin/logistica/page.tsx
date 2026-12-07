@@ -8,12 +8,10 @@ import {
   Building2,
   ClipboardCheck,
   ClipboardList,
-  MapPin,
   MapPinned,
   Package,
   Route,
   Truck,
-  UserRound,
 } from "lucide-react";
 import { useAdminRole } from "@/hooks/use-admin-role";
 import { canAccessAdminPath, ROLE_LABELS } from "@/lib/admin-permissions";
@@ -32,20 +30,6 @@ const modules: ModuleCard[] = [
     title: "Almacenes",
     description: "Dos bodegas, stock por ubicación y configuración base.",
     icon: Building2,
-    ready: true,
-  },
-  {
-    href: "/admin/logistica/clientes",
-    title: "Clientes",
-    description: "Hoja tipo Excel para cargar cartera, guardar y exportar.",
-    icon: UserRound,
-    ready: true,
-  },
-  {
-    href: "/admin/logistica/visitas",
-    title: "Visitas comerciales",
-    description: "Check-in GPS, resultado y notas del vendedor en campo.",
-    icon: MapPin,
     ready: true,
   },
   {
@@ -85,7 +69,7 @@ const modules: ModuleCard[] = [
   },
   {
     href: "/admin/logistica/rutas",
-    title: "Rutas y entregas",
+    title: "Rutas de despacho",
     description: "Asigna repartidor, inicia ruta y registra POD con GPS.",
     icon: Route,
     ready: true,
@@ -130,7 +114,7 @@ export default function LogisticaHubPage() {
           Centro logístico
         </h1>
         <p className="max-w-2xl text-sm text-[var(--admin-muted)]">
-          Operación de almacenes, cartera comercial y entregas integrada al panel Apolo.
+          Operación de almacenes, pedidos y despacho. La cartera, las visitas y las rutas comerciales están en Logística.
           Sesión: <span className="text-[var(--admin-ink)]">{label}</span>.
         </p>
       </header>

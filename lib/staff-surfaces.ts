@@ -15,6 +15,13 @@ export function isLogisticsLoginPath(pathname: string | null | undefined): boole
   return pathname === "/logistica/login" || pathname.startsWith("/logistica/login/");
 }
 
+/** Login y activación de cuenta: sin sesión previa. */
+export function isLogisticsPublicPath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  if (isLogisticsLoginPath(pathname)) return true;
+  return pathname === "/logistica/activar" || pathname.startsWith("/logistica/activar/");
+}
+
 /** Tienda / marketing: no admin ni plataforma de campo. */
 export function isStoreSurfacePath(pathname: string | null | undefined): boolean {
   return !isAdminSurfacePath(pathname) && !isLogisticsSurfacePath(pathname);

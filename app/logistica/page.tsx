@@ -212,8 +212,8 @@ export default function LogisticaDashboardPage() {
           </div>
           <p className="mt-1 max-w-xl text-sm text-[var(--logistica-muted)]">
             Supervisa visitas reportadas, cobertura de locales y desempeño por
-            vendedor. La designación de rutas y cartera llega en fases
-            siguientes.
+            vendedor. Las rutas del día se designan en Rutas comerciales. La
+            cartera de establecimientos sigue en la fase siguiente.
           </p>
           {!roleLoading && logisticsRole ? (
             <p className="mt-2 text-xs text-[var(--logistica-faint)]">

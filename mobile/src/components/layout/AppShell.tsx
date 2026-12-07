@@ -1,5 +1,6 @@
 import { Outlet, useLocation } from 'react-router-dom'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
+import { useGps } from '../../hooks/useGps.tsx'
 import { LoadingState } from '../feedback/Status.tsx'
 import { BottomNav } from '../navigation/BottomNav.tsx'
 import { Icon } from '../ui/Icon.tsx'
@@ -11,6 +12,7 @@ const stack = /^\/(clientes\/[^/]+|visitas\/nueva)/
 export function AppShell() {
   const location = useLocation()
   const { loading: portfolioLoading } = usePortfolio()
+  const gps = useGps()
   const nested = stack.test(location.pathname)
   const connection = supabaseConfigStatus()
   const online = connection.configured
@@ -29,9 +31,9 @@ export function AppShell() {
             {online ? 'En línea' : 'Sin configuración'}
           </span>
           <span className="ap-net-sep" aria-hidden="true" />
-          <span className="ap-net-item is-warn">
+          <span className={`ap-net-item ${gps.status === 'on' ? 'is-ok' : 'is-warn'}`}>
             <Icon name="navigation" className="od-icon i-14" />
-            GPS no conectado
+            {gps.label}
           </span>
           <span className="ap-net-sep" aria-hidden="true" />
           <span className="ap-net-item">

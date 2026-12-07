@@ -7,6 +7,7 @@ export type SellerCustomer = {
   phone: string
   address: string
   documentId: string
+  photoUrl: string
   lat: number | null
   lng: number | null
 }

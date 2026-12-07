@@ -8,5 +8,6 @@ export function roleLabel(role: string | undefined) {
   if (role === 'vendor') return 'Vendedor'
   if (role === 'supervisor') return 'Supervisor'
   if (role === 'admin') return 'Admin'
+  if (role === 'repartidor') return 'Repartidor'
   return role || 'Vendedor'
 }

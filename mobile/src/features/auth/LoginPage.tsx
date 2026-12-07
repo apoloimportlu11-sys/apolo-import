@@ -5,8 +5,8 @@ import { LoadingState } from '../../components/feedback/Status.tsx'
 
 export function LoginPage() {
   const { loading, configured, session, profile, signIn } = useAuth()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const [username, setUsername] = useState('')
+  const [accessKey, setAccessKey] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -27,7 +27,7 @@ export function LoginPage() {
     setSubmitting(true)
     setError(null)
     try {
-      await signIn(email, password)
+      await signIn(username, accessKey)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo iniciar sesión')
     } finally {
@@ -58,7 +58,7 @@ export function LoginPage() {
           </div>
         </div>
         <h1 className="ap-title">Entrar</h1>
-        <p className="ap-sub">Usa la cuenta del vendedor del piloto. Verás solo tu cartera asignada.</p>
+        <p className="ap-sub">Entra con el usuario y la clave que te dio el administrador. No uses un correo.</p>
       </div>
 
       <form className="ap-stack-12" onSubmit={onSubmit} style={{ marginBottom: 'auto', maxWidth: 420, width: '100%', marginInline: 'auto' }}>
@@ -69,31 +69,43 @@ export function LoginPage() {
         ) : null}
 
         <div className="ap-field">
-          <label className="ap-label" htmlFor="login-email">
-            Correo
+          <label className="ap-label" htmlFor="login-usuario">
+            Usuario
           </label>
           <input
-            id="login-email"
+            id="login-usuario"
             className="ap-input"
-            type="email"
-            autoComplete="username"
+            name="username"
+            type="text"
+            inputMode="text"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            autoComplete="off"
+            placeholder="LUISFERCUNPAC753"
             required
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            value={username}
+            onChange={(event) => setUsername(event.target.value.toUpperCase())}
           />
         </div>
         <div className="ap-field">
-          <label className="ap-label" htmlFor="login-password">
-            Contraseña
+          <label className="ap-label" htmlFor="login-clave">
+            Clave
           </label>
           <input
-            id="login-password"
+            id="login-clave"
             className="ap-input"
-            type="password"
-            autoComplete="current-password"
+            name="access-key"
+            type="text"
+            inputMode="text"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            autoComplete="off"
+            placeholder="482913L"
             required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            value={accessKey}
+            onChange={(event) => setAccessKey(event.target.value.toUpperCase())}
           />
         </div>
 

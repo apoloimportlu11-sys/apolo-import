@@ -8,6 +8,7 @@ import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { useTheme } from '../../theme/ThemeProvider.tsx'
 import { prepareOfflineStore } from '../../services/sqlite.ts'
 import { supabaseConfigStatus } from '../../services/supabase.ts'
+import { StaffCardPanel } from './StaffCardPanel.tsx'
 
 export function ProfilePage() {
   const { profile, signOut } = useAuth()
@@ -35,16 +36,37 @@ export function ProfilePage() {
 
       <div className="ap-card ap-pad-lg">
         <div className="ap-profile-card">
-          <span className="ap-avatar lg red">{initials(profile?.name || 'Vendedor')}</span>
+          {profile?.photoUrl ? (
+            <img
+              src={profile.photoUrl}
+              alt=""
+              style={{ width: 64, height: 64, borderRadius: 18, objectFit: 'cover' }}
+            />
+          ) : (
+            <span className="ap-avatar lg red">{initials(profile?.name || 'Vendedor')}</span>
+          )}
           <div>
             <p className="ap-profile-name">{profile?.name}</p>
             <p className="ap-profile-role">
               {roleLabel(profile?.role)} · {customers.length} clientes
             </p>
-            <span className="ap-profile-id">{profile?.email}</span>
+            <span className="ap-profile-id">{profile?.employeeCode || profile?.jobTitle}</span>
+            {profile?.phone ? <span className="ap-profile-id">{profile.phone}</span> : null}
           </div>
         </div>
       </div>
+
+      {profile?.photoUrl ? (
+        <StaffCardPanel
+          person={{
+            name: profile.name,
+            jobTitle: profile.jobTitle || roleLabel(profile.role),
+            employeeCode: profile.employeeCode,
+            hireDate: profile.hireDate,
+            photoUrl: profile.photoUrl,
+          }}
+        />
+      ) : null}
 
       <p className="ap-sec-title" style={{ marginTop: 22, marginBottom: 10 }}>
         Sincronización

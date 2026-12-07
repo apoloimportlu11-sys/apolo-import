@@ -1,8 +1,11 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { initials } from '../../components/ui/initials.ts'
 import { Icon } from '../../components/ui/Icon.tsx'
+import { fetchTodayRoute, type TodayRoute } from '../../services/fieldRoute.ts'
+import { getSupabase } from '../../services/supabase.ts'
 
 function todayLabel() {
   return new Intl.DateTimeFormat('es-PE', {
@@ -19,13 +22,41 @@ function greeting() {
   return 'Buenas noches'
 }
 
+const STOP_LABEL: Record<string, string> = {
+  pendiente: 'Pendiente',
+  visitado: 'Visitado',
+  omitido: 'Omitido',
+  fallido: 'Fallido',
+}
+
 export function DashboardPage() {
   const { profile } = useAuth()
   const { customers } = usePortfolio()
   const first = profile?.name?.trim().split(/\s+/)[0] || 'Vendedor'
   const count = customers.length
-  const nextStops = customers.slice(0, 3)
   const zone = customers[0]?.zone || 'Tu cartera'
+  const [route, setRoute] = useState<TodayRoute | null>(null)
+  const [routeError, setRouteError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const supabase = getSupabase()
+    if (!supabase || !profile) return
+    let alive = true
+    void fetchTodayRoute(supabase, profile.id)
+      .then((next) => {
+        if (alive) setRoute(next)
+      })
+      .catch((err) => {
+        if (alive) setRouteError(err instanceof Error ? err.message : 'No se pudo leer la ruta.')
+      })
+    return () => {
+      alive = false
+    }
+  }, [profile])
+
+  const stops = route?.stops || []
+  const visited = stops.filter((stop) => stop.status === 'visitado').length
+  const progress = stops.length ? Math.round((visited / stops.length) * 100) : 0
 
   return (
     <section className="ap-screen">
@@ -37,7 +68,7 @@ export function DashboardPage() {
               {greeting()}, {first}
             </h1>
             <p className="ap-sub">
-              {zone} · {count} cliente{count === 1 ? '' : 's'} asignado{count === 1 ? '' : 's'}
+              {route?.notes || `${zone} · ${count} cliente${count === 1 ? '' : 's'}`}
             </p>
           </div>
           <Link className="ap-avatar-btn" to="/perfil" aria-label="Abrir perfil">
@@ -53,10 +84,12 @@ export function DashboardPage() {
             {count} cliente{count === 1 ? '' : 's'}
           </p>
           <p className="ap-hero-sub">
-            Las visitas aún no se sincronizan. Aquí verás el avance cuando exista historial real.
+            {route
+              ? `${visited} de ${stops.length} paradas de la ruta`
+              : 'Cuando te cubran una zona, los clientes aparecen aquí y en la ruta.'}
           </p>
         </div>
-        <div className="ap-ring" role="img" aria-label="Sin meta de visitas registrada">
+        <div className="ap-ring" role="img" aria-label={`${progress}% de la ruta`}>
           <svg viewBox="0 0 90 90" aria-hidden="true">
             <circle cx="45" cy="45" r="37" fill="none" stroke="var(--ap-hero-ring)" strokeWidth="8" />
             <circle
@@ -68,12 +101,12 @@ export function DashboardPage() {
               strokeWidth="8"
               strokeLinecap="round"
               strokeDasharray="232.5"
-              strokeDashoffset="232.5"
+              strokeDashoffset={String(232.5 - (232.5 * progress) / 100)}
               transform="rotate(-90 45 45)"
             />
           </svg>
           <div className="ap-ring-label">
-            <strong>0%</strong>
+            <strong>{progress}%</strong>
             <small>meta</small>
           </div>
         </div>
@@ -83,19 +116,19 @@ export function DashboardPage() {
         <div className="ap-stat-card">
           <span className="ap-stat-label">Visitas hoy</span>
           <span className="ap-stat-value">
-            0<span style={{ fontSize: 15, fontWeight: 700, color: 'var(--ap-muted)' }}>/{count || 0}</span>
+            {visited}<span style={{ fontSize: 15, fontWeight: 700, color: 'var(--ap-muted)' }}>/{stops.length}</span>
           </span>
-          <span className="ap-stat-sub">Sin registros guardados</span>
+          <span className="ap-stat-sub">{route ? 'De la ruta de hoy' : 'Sin ruta de hoy'}</span>
         </div>
-        <div className="ap-stat-card">
+        <Link className="ap-stat-card" to="/pedidos">
           <span className="ap-stat-label">Pedidos</span>
-          <span className="ap-stat-value">0</span>
-          <span className="ap-stat-sub">Sin pedidos en el móvil</span>
-        </div>
+          <span className="ap-stat-value">Ver</span>
+          <span className="ap-stat-sub">De tus establecimientos</span>
+        </Link>
         <div className="ap-stat-card">
           <span className="ap-stat-label">Paradas</span>
-          <span className="ap-stat-value">{count}</span>
-          <span className="ap-stat-sub">Clientes por visitar</span>
+          <span className="ap-stat-value">{stops.length}</span>
+          <span className="ap-stat-sub">{route ? route.code : 'Sin ruta designada'}</span>
         </div>
         <div className="ap-stat-card">
           <span className="ap-stat-label">Cartera activa</span>
@@ -108,7 +141,7 @@ export function DashboardPage() {
         <p className="ap-sec-title">Accesos rápidos</p>
       </div>
       <div className="ap-quick">
-        <Link to={nextStops[0] ? `/visitas/nueva?cliente=${nextStops[0].id}` : '/clientes'}>
+        <Link to={stops[0] ? `/clientes/${stops[0].customerId}` : '/clientes'}>
           <span className="ap-qicon">
             <Icon name="clipboard" className="od-icon i-18" />
           </span>
@@ -135,33 +168,38 @@ export function DashboardPage() {
       </div>
 
       <div className="ap-sec-head">
-        <p className="ap-sec-title">Próximas paradas</p>
+        <p className="ap-sec-title">Ruta de hoy</p>
         <Link className="ap-linkbtn" to="/clientes">
           Ver todas <Icon name="chevronRight" className="od-icon i-14" />
         </Link>
       </div>
 
-      {nextStops.length === 0 ? (
+      {routeError ? <p className="ap-error is-visible">{routeError}</p> : null}
+      {!route ? (
         <div className="ap-empty">
           <div className="ap-empty-icon">
-            <Icon name="users" className="od-icon i-22" />
+            <Icon name="map" className="od-icon i-22" />
           </div>
-          <p className="ap-empty-title">Sin cartera</p>
-          <p className="ap-empty-text">Cuando te asignen clientes, aparecerán aquí.</p>
+          <p className="ap-empty-title">Sin ruta de hoy</p>
+          <p className="ap-empty-text">
+            El administrador debe designar la ruta en Logística, Rutas. Tu cartera sigue en Clientes.
+          </p>
         </div>
       ) : (
         <div className="ap-list">
-          {nextStops.map((customer, index) => (
-            <Link key={customer.id} className="ap-listrow" to={`/clientes/${customer.id}`}>
+          {stops.map((stop) => (
+            <Link key={stop.id} className="ap-listrow" to={`/clientes/${stop.customerId}`}>
               <span className="ap-time">
-                <strong>{String(index + 1).padStart(2, '0')}</strong>
-                <small>STOP</small>
+                <strong>{String(stop.sequence).padStart(2, '0')}</strong>
+                <small>PARADA</small>
               </span>
               <span className="ap-list-main ap-fill">
-                <span className="ap-list-title">{customer.tradeName}</span>
-                <span className="ap-list-sub">{customer.address || customer.zone}</span>
+                <span className="ap-list-title">{stop.name}</span>
+                <span className="ap-list-sub">{stop.address || 'Sin dirección'}</span>
               </span>
-              <span className="ap-status pending">Pendiente</span>
+              <span className={`ap-status ${stop.status === 'visitado' ? 'ok' : stop.status === 'fallido' ? 'danger' : 'pending'}`}>
+                {STOP_LABEL[stop.status] || stop.status}
+              </span>
               <span className="ap-chev">
                 <Icon name="chevronRight" className="od-icon i-18" />
               </span>

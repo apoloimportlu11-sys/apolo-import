@@ -11,6 +11,7 @@ import {
   defaultLogisticsPath,
   isLogisticsRole,
 } from "@/lib/logistics-access";
+import { identifierToEmail } from "@/lib/logistics/staff-login-code";
 function safeLogisticsNext(raw: string | null): string | null {
   if (!raw) return null;
   if (!raw.startsWith("/logistica")) return null;
@@ -70,7 +71,7 @@ export default function LogisticsLoginForm() {
     setLoading(true);
     setErrorMessage(null);
 
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = identifierToEmail(email);
     const { data, error } = await supabase.auth.signInWithPassword({
       email: cleanEmail,
       password,
@@ -114,7 +115,7 @@ export default function LogisticsLoginForm() {
     setLoading(false);
     setErrorMessage(
       error?.message === "Invalid login credentials"
-        ? "Credenciales incorrectas. Verifica tu correo y contraseña."
+        ? "Credenciales incorrectas. Verifica el código y la contraseña."
         : error?.message || "No se pudo iniciar sesión."
     );
   }
@@ -179,18 +180,18 @@ export default function LogisticsLoginForm() {
 
         <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wide text-[var(--logistica-muted)]">
           <span className="h-px flex-1 bg-[var(--logistica-line)]" />
-          o con correo
+          o con código
           <span className="h-px flex-1 bg-[var(--logistica-line)]" />
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-[var(--logistica-muted)]">
-              Correo
+              Código o correo
             </span>
             <input
-              type="email"
-              autoComplete="email"
+              type="text"
+              autoComplete="username"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}

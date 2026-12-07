@@ -6,6 +6,7 @@ import { CustomerProfilePage } from '../features/customers/CustomerProfilePage.t
 import { CustomersPage } from '../features/customers/CustomersPage.tsx'
 import { DashboardPage } from '../features/dashboard/DashboardPage.tsx'
 import { MapPage } from '../features/map/MapPage.tsx'
+import { OrderFormPage } from '../features/orders/OrderFormPage.tsx'
 import { OrdersPage } from '../features/orders/OrdersPage.tsx'
 import { ProfilePage } from '../features/profile/ProfilePage.tsx'
 import { VisitFormPage } from '../features/visits/VisitFormPage.tsx'
@@ -27,6 +28,7 @@ export const router = createBrowserRouter([
           { path: 'visitas', element: <VisitsPage /> },
           { path: 'visitas/nueva', element: <VisitFormPage /> },
           { path: 'pedidos', element: <OrdersPage /> },
+          { path: 'pedidos/nuevo', element: <OrderFormPage /> },
           { path: 'historial', element: <VisitsPage /> },
           { path: 'perfil', element: <ProfilePage /> },
         ],

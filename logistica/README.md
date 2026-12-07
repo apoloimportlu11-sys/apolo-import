@@ -56,6 +56,34 @@ Ver detalle en [`docs/FASE-5.md`](docs/FASE-5.md).
 
 Ver detalle en [`docs/FASE-6.md`](docs/FASE-6.md).
 
+## Campo — personal y activación
+
+1. Ejecutar [`sql/012_staff_profile.sql`](sql/012_staff_profile.sql).
+2. Ejecutar [`sql/013_activation_tokens.sql`](sql/013_activation_tokens.sql).
+3. En `/logistica/vendedores`, un administrador o supervisor crea la ficha.
+4. El usuario queda en mayúsculas: primer nombre completo, 3 letras del segundo nombre y de cada apellido, más los 3 últimos dígitos del DNI (`LUISCARCUNMEN753`). No cambia.
+5. La clave es de 6 dígitos más una letra del nombre (`482913L`). Se muestra **una vez** al crear la ficha o al pulsar **Nueva clave**. No se elige en `/logistica/activar`.
+6. Ejecutar [`sql/014_staff_photo.sql`](sql/014_staff_photo.sql). En la app, la persona confirma el teléfono, sube su foto y guarda el fotocheck.
+
+El DNI no es la contraseña. Supabase guarda un correo interno derivado del usuario; nadie lo escribe.
+
+Vendedor y repartidor exigen DNI de 8 dígitos. El servidor consulta RENIEC y guarda ese nombre. La clave no va al navegador. En `.env.local`:
+
+```
+RENIEC_API_KEY=la-clave-del-proveedor
+RENIEC_API_URL=https://api.decolecta.com/v1/reniec/dni?numero={dni}
+```
+
+`{dni}` se reemplaza al consultar. Si el proveedor pide POST, agrega `RENIEC_API_METHOD=POST` y la URL del endpoint. Reinicia `npm run dev` después de guardar la clave.
+
+## Campo — rutas comerciales
+
+1. Ejecutar [`sql/011_field_routes.sql`](sql/011_field_routes.sql) en el SQL Editor de Supabase.
+2. Abrir `/logistica/rutas`.
+3. Un administrador o supervisor designa fecha, vendedor y el orden de establecimientos.
+
+Estas rutas no son las de entrega (`delivery_routes`).
+
 ## Fase 0 móvil — RLS del vendedor
 
 1. Leer [`docs/FASE-0-RLS.md`](docs/FASE-0-RLS.md) antes de ejecutar nada.
