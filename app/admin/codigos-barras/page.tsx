@@ -1042,8 +1042,8 @@ export default function CodigosBarrasPage() {
               <Save className="size-4 text-[var(--admin-accent)]" />
               Guardar lote para después
             </h2>
-            <p className="mt-1 text-xs text-[var(--admin-muted)]">
-              Guarda la selección en este navegador y imprímela más tarde sin volver a elegir productos.
+            <p className="mt-1 text-xs leading-relaxed text-[var(--admin-muted)]">
+              Queda en este navegador. Luego lo imprimes sin volver a marcar productos.
             </p>
             <label className="mt-3 block text-xs font-medium text-[var(--admin-muted)]">
               Nombre del lote
@@ -1058,40 +1058,61 @@ export default function CodigosBarrasPage() {
               type="button"
               onClick={handleSaveBatch}
               disabled={selectedItems.length === 0}
-              className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[var(--admin-accent)] px-4 text-sm font-medium text-[#111] disabled:opacity-50"
+              className={`mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-full px-4 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-accent)] ${
+                selectedItems.length === 0
+                  ? "cursor-not-allowed border border-[var(--admin-line)] bg-[var(--admin-subtle)] text-[var(--admin-muted)]"
+                  : "bg-[var(--admin-accent)] text-white"
+              }`}
             >
               <Save className="size-4" />
-              Guardar selección ({counts.selected})
+              {selectedItems.length === 0
+                ? "Marca productos para guardar"
+                : `Guardar selección (${counts.selected})`}
             </button>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => handleDownloadHtml("visible")}
-                disabled={filtered.length === 0}
-                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--admin-line)] px-3 text-xs text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50"
-              >
-                <Download className="size-3.5" />
-                HTML visibles
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDownloadPdf("visible")}
-                disabled={filtered.length === 0 || exportingPdf}
-                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--admin-line)] px-3 text-xs text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50"
-                title="PDF con todos los QR visibles (filtro actual) + nombre"
-              >
-                {exportingPdf ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}
-                PDF visibles ({filtered.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePrint("visible")}
-                disabled={filtered.length === 0 || printing}
-                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--admin-line)] px-3 text-xs text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50"
-              >
-                <Printer className="size-3.5" />
-                Imprimir visibles
-              </button>
+
+            <div className="mt-4 border-t border-[var(--admin-line)] pt-3">
+              <p className="flex items-baseline justify-between gap-2 text-xs text-[var(--admin-muted)]">
+                <span>Etiquetas del filtro actual</span>
+                <span className="tabular-nums text-[var(--admin-ink)]">{filtered.length}</span>
+              </p>
+              <div className="mt-2 grid gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadHtml("visible")}
+                  disabled={filtered.length === 0}
+                  className="inline-flex h-10 w-full items-center gap-2 rounded-xl border border-[var(--admin-line)] px-3 text-sm text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-accent)]"
+                >
+                  <Download className="size-4 shrink-0 text-[var(--admin-muted)]" />
+                  <span className="min-w-0 flex-1 text-left">Descargar HTML</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadPdf("visible")}
+                  disabled={filtered.length === 0 || exportingPdf}
+                  className="inline-flex h-10 w-full items-center gap-2 rounded-xl border border-[var(--admin-line)] px-3 text-sm text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-accent)]"
+                  title="PDF con todos los QR visibles (filtro actual) + nombre"
+                >
+                  {exportingPdf ? (
+                    <Loader2 className="size-4 shrink-0 animate-spin text-[var(--admin-muted)]" />
+                  ) : (
+                    <FileText className="size-4 shrink-0 text-[var(--admin-muted)]" />
+                  )}
+                  <span className="min-w-0 flex-1 text-left">{exportingPdf ? "Armando PDF…" : "Descargar PDF"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrint("visible")}
+                  disabled={filtered.length === 0 || printing}
+                  className="inline-flex h-10 w-full items-center gap-2 rounded-xl border border-[var(--admin-line)] px-3 text-sm text-[var(--admin-ink)] hover:bg-[var(--admin-subtle)] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-accent)]"
+                >
+                  {printing ? (
+                    <Loader2 className="size-4 shrink-0 animate-spin text-[var(--admin-muted)]" />
+                  ) : (
+                    <Printer className="size-4 shrink-0 text-[var(--admin-muted)]" />
+                  )}
+                  <span className="min-w-0 flex-1 text-left">{printing ? "Imprimiendo…" : "Imprimir"}</span>
+                </button>
+              </div>
             </div>
           </div>
         </aside>

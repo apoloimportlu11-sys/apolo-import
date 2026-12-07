@@ -9,11 +9,12 @@ import {
   setStockMin,
   type InventoryProduct,
 } from "@/lib/inventory";
+import { downloadInventoryMovementsExcel } from "@/lib/inventory-excel";
 import {
   resolveProductImageUrl,
   type GalleryImageItem,
 } from "@/lib/product-image-gallery";
-import { Download, Loader2, Minus, Package, Plus, Search } from "lucide-react";
+import { Download, FileSpreadsheet, Loader2, Minus, Package, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 
 const PAGE_SIZE = 12;
@@ -33,7 +34,50 @@ const REASON_LABEL: Record<string, string> = {
   ajuste_admin: "Ajuste en inventario",
   ajuste_manual: "Ajuste manual",
   ajuste: "Ajuste",
+  baja_presentacion: "Baja de presentación",
+  transferencia_entrada: "Transferencia de entrada",
+  transferencia_salida: "Transferencia de salida",
+  picking_salida: "Salida por picking",
 };
+
+const REASON_TONE: Record<string, string> = {
+  entrada: "bg-emerald-600/10 text-emerald-800 [html.admin-tone-dark_&]:text-emerald-300",
+  transferencia_entrada: "bg-emerald-600/10 text-emerald-800 [html.admin-tone-dark_&]:text-emerald-300",
+  salida: "bg-orange-600/10 text-orange-800 [html.admin-tone-dark_&]:text-orange-300",
+  baja_presentacion: "bg-orange-600/10 text-orange-800 [html.admin-tone-dark_&]:text-orange-300",
+  transferencia_salida: "bg-orange-600/10 text-orange-800 [html.admin-tone-dark_&]:text-orange-300",
+  picking_salida: "bg-orange-600/10 text-orange-800 [html.admin-tone-dark_&]:text-orange-300",
+  conteo: "bg-[var(--admin-subtle)] text-[var(--admin-ink)]",
+  merma: "bg-[var(--admin-accent-soft)] text-[var(--admin-accent)]",
+};
+
+function reasonLabel(reason: string) {
+  if (REASON_LABEL[reason]) return REASON_LABEL[reason];
+  if (!reason) return "Ajuste";
+  return reason
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function reasonTone(reason: string) {
+  return REASON_TONE[reason] || "bg-[var(--admin-subtle)] text-[var(--admin-muted)]";
+}
+
+function movementStamp(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return { date: "—", time: "" };
+  return {
+    date: date.toLocaleDateString("es-EC", { day: "2-digit", month: "short", year: "numeric" }),
+    time: date.toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit" }),
+  };
+}
+
+function signedUnits(value: number) {
+  const text = Math.abs(value).toLocaleString("es-EC");
+  if (value > 0) return `+${text}`;
+  if (value < 0) return `−${text}`;
+  return "0";
+}
 
 type Draft = { stock: string; stock_min: string };
 type ReasonChoice = { value: string; locked: boolean };
@@ -125,6 +169,7 @@ export default function InventarioPage() {
   const [histReason, setHistReason] = useState("");
   const [histFrom, setHistFrom] = useState("");
   const [histTo, setHistTo] = useState("");
+  const [exportingMovements, setExportingMovements] = useState(false);
   const loadSeq = useRef(0);
   const latestRef = useRef({ products, drafts, reasons });
   latestRef.current = { products, drafts, reasons };
@@ -488,6 +533,101 @@ export default function InventarioPage() {
       }
     };
   }, [supabase]);
+
+  const productById = useMemo(() => {
+    const map = new Map<string, InventoryProduct>();
+    for (const product of products) map.set(product.id, product);
+    return map;
+  }, [products]);
+
+  const movementSummary = useMemo(() => {
+    const buckets = {
+      entrada: { count: 0, units: 0 },
+      salida: { count: 0, units: 0 },
+      conteo: { count: 0, units: 0 },
+      merma: { count: 0, units: 0 },
+    };
+    for (const movement of movements) {
+      const key =
+        movement.reason === "merma"
+          ? "merma"
+          : movement.reason === "conteo" || movement.delta === 0
+            ? "conteo"
+            : movement.delta > 0 || movement.reason === "entrada" || movement.reason === "transferencia_entrada"
+              ? "entrada"
+              : "salida";
+      buckets[key].count += 1;
+      buckets[key].units += movement.delta;
+    }
+    return buckets;
+  }, [movements]);
+
+  const movementFiltersOn = Boolean(histProduct || histReason || histFrom || histTo);
+
+  function clearMovementFilters() {
+    setHistProduct("");
+    setHistReason("");
+    setHistFrom("");
+    setHistTo("");
+    writeUrl({ histProduct: "" });
+  }
+
+  async function exportMovements() {
+    setExportingMovements(true);
+    try {
+      const pageSize = 1000;
+      const rows: Movement[] = [];
+      for (let from = 0; from < 20000; from += pageSize) {
+        let query = supabase
+          .from("inventory_movements")
+          .select("id, product_id, delta, reason, created_at")
+          .order("created_at", { ascending: false })
+          .range(from, from + pageSize - 1);
+        if (histProduct) query = query.eq("product_id", histProduct);
+        if (histReason) query = query.eq("reason", histReason);
+        if (histFrom) query = query.gte("created_at", dayStart(histFrom));
+        if (histTo) query = query.lte("created_at", dayEnd(histTo));
+        const { data, error } = await query;
+        if (error) throw error;
+        const batch = (data || []) as Movement[];
+        rows.push(...batch);
+        if (batch.length < pageSize) break;
+      }
+      if (!rows.length) {
+        toast("No hay movimientos con esos filtros.");
+        return;
+      }
+      const selected = histProduct ? productById.get(histProduct) : undefined;
+      const bits = [
+        selected ? selected.name : "Todos los productos",
+        histReason ? reasonLabel(histReason) : "Todos los motivos",
+        histFrom ? `desde ${histFrom}` : "",
+        histTo ? `hasta ${histTo}` : "",
+        `${rows.length.toLocaleString("es-EC")} movimientos`,
+        `exportado el ${new Date().toLocaleString("es-EC")}`,
+      ].filter(Boolean);
+      await downloadInventoryMovementsExcel(
+        rows.map((movement) => {
+          const product = productById.get(movement.product_id);
+          return {
+            createdAt: movement.created_at,
+            product: product?.name || "Producto",
+            brand: product?.brand || "",
+            presentation: product?.presentation || "",
+            reason: reasonLabel(movement.reason),
+            delta: movement.delta,
+          };
+        }),
+        { subtitle: bits.join(" · ") }
+      );
+      toast.success(`Excel listo · ${rows.length.toLocaleString("es-EC")} movimientos`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo armar el archivo.";
+      toast.error("No se pudo exportar", { description: message });
+    } finally {
+      setExportingMovements(false);
+    }
+  }
 
   function exportShortages() {
     const rows = scoped
@@ -892,10 +1032,70 @@ export default function InventarioPage() {
         />
       )}
 
-      <section id="inventario-movimientos" className="rounded-2xl border border-[var(--admin-line)] bg-[var(--admin-surface)] p-4">
-        <h2 className="font-heading text-base text-[var(--admin-ink)]">Movimientos</h2>
-        <p className="mt-1 text-sm text-[var(--admin-muted)]">Entradas, salidas, conteos y mermas. Elige un producto para ver solo los suyos.</p>
-        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <section id="inventario-movimientos" className="overflow-hidden rounded-2xl border border-[var(--admin-line)] bg-[var(--admin-surface)]">
+        <div className="flex flex-col gap-3 border-b border-[var(--admin-line)] p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
+          <div>
+            <h2 className="font-heading text-lg text-[var(--admin-ink)]">Movimientos</h2>
+            <p className="mt-1 max-w-xl text-sm text-[var(--admin-muted)]">
+              {movements.length === 0
+                ? "Entradas, salidas, conteos y mermas. Elige un producto para ver solo los suyos."
+                : movements.length === 1
+                  ? "1 movimiento en esta vista."
+                  : `${movements.length.toLocaleString("es-EC")} movimientos en esta vista.`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {movementFiltersOn && (
+              <button
+                type="button"
+                onClick={clearMovementFilters}
+                className="inline-flex h-10 items-center rounded-full border border-[var(--admin-line)] px-4 text-sm text-[var(--admin-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-accent)]"
+              >
+                Limpiar filtros
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void exportMovements()}
+              disabled={exportingMovements || movements.length === 0}
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--admin-accent)] px-4 text-sm font-medium text-white disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-accent)]"
+            >
+              {exportingMovements ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+              {exportingMovements ? "Armando Excel…" : "Exportar Excel"}
+            </button>
+          </div>
+        </div>
+
+        {movements.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 border-b border-[var(--admin-line)] p-4 sm:grid-cols-4 sm:px-5">
+          {(
+            [
+              ["Entradas", movementSummary.entrada, "text-emerald-800 [html.admin-tone-dark_&]:text-emerald-300"],
+              ["Salidas", movementSummary.salida, "text-orange-800 [html.admin-tone-dark_&]:text-orange-300"],
+              ["Conteos", movementSummary.conteo, "text-[var(--admin-ink)]"],
+              ["Mermas", movementSummary.merma, "text-[var(--admin-accent)]"],
+            ] as const
+          ).map(([label, bucket, tone]) => (
+            <div key={label} className="rounded-xl bg-[var(--admin-subtle)] px-3 py-2.5">
+              <p className="text-[11px] text-[var(--admin-muted)]">{label}</p>
+              <p className={`mt-0.5 font-heading text-xl tabular-nums ${tone}`}>
+                {label === "Conteos" ? bucket.count.toLocaleString("es-EC") : signedUnits(bucket.units)}
+              </p>
+              <p className="text-[11px] text-[var(--admin-faint)]">
+                {label === "Conteos"
+                  ? bucket.units === 0
+                    ? "Sin cambio de stock"
+                    : `${signedUnits(bucket.units)} en stock`
+                  : bucket.count === 1
+                    ? "1 movimiento"
+                    : `${bucket.count.toLocaleString("es-EC")} movimientos`}
+              </p>
+            </div>
+          ))}
+        </div>
+        )}
+
+        <div className="grid gap-3 border-b border-[var(--admin-line)] bg-[var(--admin-subtle)] p-4 md:grid-cols-2 xl:grid-cols-4 sm:px-5">
           <label className="text-xs text-[var(--admin-muted)]">
             Producto
             <select
@@ -941,30 +1141,71 @@ export default function InventarioPage() {
             <input type="date" value={histTo} onChange={(event) => setHistTo(event.target.value)} aria-label="Movimientos hasta" className={`${fieldClass} mt-1`} />
           </label>
         </div>
+
         {movements.length === 0 ? (
-          <p className="mt-4 text-sm text-[var(--admin-muted)]">No hay movimientos con esos filtros.</p>
+          <p className="px-4 py-10 text-center text-sm text-[var(--admin-muted)] sm:px-5">No hay movimientos con esos filtros.</p>
         ) : (
-          <ul className="mt-4 divide-y divide-[var(--admin-line)]">
-            {movements.map((movement) => {
-              const product = products.find((item) => item.id === movement.product_id);
-              const when = new Date(movement.created_at).toLocaleString("es-EC", { dateStyle: "short", timeStyle: "short" });
-              return (
-                <li key={movement.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-                  <button type="button" onClick={() => openHistory(movement.product_id)} className="min-w-0 truncate text-left text-[var(--admin-ink)]">
-                    {product?.name || "Producto"}
-                    {product?.presentation ? ` · ${product.presentation}` : ""}
-                  </button>
-                  <span className={movement.delta > 0 ? "text-emerald-300" : "text-orange-300"}>
-                    {movement.delta > 0 ? `+${movement.delta}` : movement.delta}
-                  </span>
-                  <span className="text-[var(--admin-muted)]">{REASON_LABEL[movement.reason] || movement.reason}</span>
-                  <span className="shrink-0 text-xs text-[var(--admin-faint)]">{when}</span>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="max-h-[32rem] overflow-auto">
+            <table className="w-full min-w-[36rem] border-collapse text-sm">
+              <thead className="sticky top-0 z-10 bg-[var(--admin-surface)]">
+                <tr className="border-b border-[var(--admin-line)] text-left text-xs text-[var(--admin-muted)]">
+                  <th className="px-4 py-2.5 font-medium sm:px-5">Fecha</th>
+                  <th className="px-3 py-2.5 font-medium">Producto</th>
+                  <th className="px-3 py-2.5 font-medium">Motivo</th>
+                  <th className="px-4 py-2.5 text-right font-medium sm:px-5">Cantidad</th>
+                </tr>
+              </thead>
+              <tbody>
+                {movements.map((movement) => {
+                  const product = productById.get(movement.product_id);
+                  const when = movementStamp(movement.created_at);
+                  const meta = [product?.brand, product?.presentation].filter(Boolean).join(" · ");
+                  const up = movement.delta > 0;
+                  const flat = movement.delta === 0;
+                  return (
+                    <tr key={movement.id} className="border-b border-[var(--admin-line)] last:border-b-0 hover:bg-[var(--admin-subtle)]">
+                      <td className="whitespace-nowrap px-4 py-3 align-top sm:px-5">
+                        <span className="block text-[var(--admin-ink)]">{when.date}</span>
+                        <span className="block text-xs text-[var(--admin-faint)]">{when.time}</span>
+                      </td>
+                      <td className="max-w-[16rem] px-3 py-3 align-top">
+                        <button
+                          type="button"
+                          onClick={() => openHistory(movement.product_id)}
+                          className="max-w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-accent)]"
+                        >
+                          <span className="block truncate font-medium text-[var(--admin-ink)]">{product?.name || "Producto"}</span>
+                          {meta ? <span className="block truncate text-xs text-[var(--admin-muted)]">{meta}</span> : null}
+                        </button>
+                      </td>
+                      <td className="px-3 py-3 align-top">
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-xs ${reasonTone(movement.reason)}`}>
+                          {reasonLabel(movement.reason)}
+                        </span>
+                      </td>
+                      <td
+                        className={`whitespace-nowrap px-4 py-3 text-right align-top font-medium tabular-nums sm:px-5 ${
+                          flat
+                            ? "text-[var(--admin-muted)]"
+                            : up
+                              ? "text-emerald-800 [html.admin-tone-dark_&]:text-emerald-300"
+                              : "text-orange-800 [html.admin-tone-dark_&]:text-orange-300"
+                        }`}
+                      >
+                        {signedUnits(movement.delta)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
-        {movementsCapped && <p className="mt-3 text-xs text-[var(--admin-faint)]">Se muestran los 200 más recientes. Ajusta el producto o las fechas para ver otros.</p>}
+        {movementsCapped && (
+          <p className="border-t border-[var(--admin-line)] px-4 py-3 text-xs text-[var(--admin-faint)] sm:px-5">
+            En pantalla están los 200 más recientes. El Excel incluye todos los que coinciden con el filtro.
+          </p>
+        )}
       </section>
     </div>
   );
