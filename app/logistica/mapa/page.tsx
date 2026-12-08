@@ -41,6 +41,10 @@ import {
   isValidMapCoord,
   type GeoPrecision,
 } from "@/lib/logistics/map-geo";
+import {
+  fetchCoverageZones,
+  type CoverageZone,
+} from "@/lib/logistics/coverage-zones";
 
 type BulkProgress = {
   done: number;
@@ -57,6 +61,7 @@ function LogisticaMapaContent() {
   const [points, setPoints] = useState<FieldMapPoint[]>([]);
   const [visitPins, setVisitPins] = useState<FieldVisitCheckinPin[]>([]);
   const [visits, setVisits] = useState<SalesVisit[]>([]);
+  const [coverageZones, setCoverageZones] = useState<CoverageZone[]>([]);
   const [establishments, setEstablishments] = useState<EstablishmentListItem[]>(
     []
   );
@@ -98,11 +103,13 @@ function LogisticaMapaContent() {
     setError(null);
     try {
       const scope = { role, userId };
-      const [nextPoints, nextVisitRows, nextEstablishments] = await Promise.all([
-        fetchFieldMapPoints(supabase, scope),
-        fetchFieldVisits(supabase, scope, { limit: 300 }),
-        fetchFieldEstablishmentsWithGeo(supabase, scope),
-      ]);
+      const [nextPoints, nextVisitRows, nextEstablishments, nextZones] =
+        await Promise.all([
+          fetchFieldMapPoints(supabase, scope),
+          fetchFieldVisits(supabase, scope, { limit: 300 }),
+          fetchFieldEstablishmentsWithGeo(supabase, scope),
+          fetchCoverageZones(supabase),
+        ]);
       let points = nextPoints;
       let visitRows = nextVisitRows;
       let listed = nextEstablishments;
@@ -136,6 +143,9 @@ function LogisticaMapaContent() {
       setVisits(visitRows);
       setVisitPins(nextVisitPins);
       setEstablishments(listed);
+      setCoverageZones(
+        nextZones.error ? [] : nextZones.data.filter((z) => z.is_active)
+      );
       setSchemaMissing(false);
       setSelectedId((prev) =>
         points.some((p) => p.locationId === prev) ? prev : points[0]?.locationId ?? null
@@ -148,6 +158,7 @@ function LogisticaMapaContent() {
         setVisitPins([]);
         setVisits([]);
         setEstablishments([]);
+        setCoverageZones([]);
       } else {
         setError(err.message || "No se pudieron cargar ubicaciones");
       }
@@ -439,6 +450,7 @@ function LogisticaMapaContent() {
               points={points}
               visitPins={visitPins}
               visits={visits}
+              coverageZones={coverageZones}
               selectedId={selectedId}
               onSelect={setSelectedId}
               pickMode={Boolean(canWrite && assignCustomerId)}

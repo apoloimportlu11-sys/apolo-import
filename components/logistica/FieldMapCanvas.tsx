@@ -7,6 +7,10 @@ import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import type { FieldMapPoint } from "@/lib/logistics/field-read";
 import {
+  latLngsFromGeoJson,
+  type CoverageZone,
+} from "@/lib/logistics/coverage-zones";
+import {
   FIELD_MAP_DEFAULT_CENTER,
   FIELD_MAP_DEFAULT_ZOOM,
   isApproximatePrecision,
@@ -31,6 +35,8 @@ type Props = {
   onMapClick?: (lat: number, lng: number) => void;
   showEstablishments?: boolean;
   showVisits?: boolean;
+  coverageZones?: CoverageZone[];
+  showCoverageZones?: boolean;
 };
 
 function establishmentIcon(active: boolean, approximate: boolean) {
@@ -100,12 +106,15 @@ export default function FieldMapCanvas({
   onMapClick,
   showEstablishments = true,
   showVisits = true,
+  coverageZones = [],
+  showCoverageZones = true,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const establishmentClusterRef = useRef<MarkerClusterGroup | null>(null);
   const visitLayerRef = useRef<L.LayerGroup | null>(null);
   const draftLayerRef = useRef<L.LayerGroup | null>(null);
+  const coverageLayerRef = useRef<L.LayerGroup | null>(null);
   const onMapClickRef = useRef(onMapClick);
   const onSelectRef = useRef(onSelect);
   const didFitRef = useRef(false);
@@ -125,6 +134,13 @@ export default function FieldMapCanvas({
   const visitsKey = useMemo(
     () => visitPins.map((p) => `${p.visitId}:${p.lat}:${p.lng}`).join("|"),
     [visitPins]
+  );
+  const coverageKey = useMemo(
+    () =>
+      coverageZones
+        .map((z) => `${z.id}:${z.is_active}:${JSON.stringify(z.geojson)}`)
+        .join("|"),
+    [coverageZones]
   );
 
   useEffect(() => {
@@ -151,11 +167,13 @@ export default function FieldMapCanvas({
       disableClusteringAtZoom: 17,
       iconCreateFunction: (cluster) => clusterIcon(cluster.getChildCount()),
     });
+    const coverageLayer = L.layerGroup();
     const visitLayer = L.layerGroup();
     const draftLayer = L.layerGroup();
 
     // leaflet.markercluster@2 tipa FeatureGroup al estilo Leaflet 2; con @types/leaflet (1.9)
     // MarkerClusterGroup no se ve como Layer — el runtime sí lo es.
+    map.addLayer(coverageLayer);
     map.addLayer(establishmentCluster as unknown as L.Layer);
     map.addLayer(visitLayer);
     map.addLayer(draftLayer);
@@ -164,6 +182,7 @@ export default function FieldMapCanvas({
     establishmentClusterRef.current = establishmentCluster;
     visitLayerRef.current = visitLayer;
     draftLayerRef.current = draftLayer;
+    coverageLayerRef.current = coverageLayer;
 
     map.on("click", (event: L.LeafletMouseEvent) => {
       onMapClickRef.current?.(event.latlng.lat, event.latlng.lng);
@@ -181,6 +200,7 @@ export default function FieldMapCanvas({
       establishmentClusterRef.current = null;
       visitLayerRef.current = null;
       draftLayerRef.current = null;
+      coverageLayerRef.current = null;
       didFitRef.current = false;
     };
   }, []);
@@ -196,11 +216,41 @@ export default function FieldMapCanvas({
     const establishmentCluster = establishmentClusterRef.current;
     const visitLayer = visitLayerRef.current;
     const draftLayer = draftLayerRef.current;
-    if (!map || !establishmentCluster || !visitLayer || !draftLayer) return;
+    const coverageLayer = coverageLayerRef.current;
+    if (
+      !map ||
+      !establishmentCluster ||
+      !visitLayer ||
+      !draftLayer ||
+      !coverageLayer
+    ) {
+      return;
+    }
 
     establishmentCluster.clearLayers();
     visitLayer.clearLayers();
     draftLayer.clearLayers();
+    coverageLayer.clearLayers();
+
+    if (showCoverageZones) {
+      for (const zone of coverageZones) {
+        if (!zone.is_active) continue;
+        const pts = latLngsFromGeoJson(zone.geojson);
+        if (pts.length < 3) continue;
+        const poly = L.polygon(
+          pts.map((p) => [p.lat, p.lng] as L.LatLngExpression),
+          {
+            color: "#0B3A66",
+            weight: 2,
+            fillColor: "#0B3A66",
+            fillOpacity: 0.1,
+            interactive: false,
+          }
+        );
+        poly.bindTooltip(`Cobertura · ${zone.name}`, { sticky: true });
+        coverageLayer.addLayer(poly);
+      }
+    }
 
     if (showEstablishments) {
       for (const point of points) {
@@ -260,6 +310,9 @@ export default function FieldMapCanvas({
     visitsKey,
     showEstablishments,
     showVisits,
+    coverageZones,
+    coverageKey,
+    showCoverageZones,
   ]);
 
   useEffect(() => {

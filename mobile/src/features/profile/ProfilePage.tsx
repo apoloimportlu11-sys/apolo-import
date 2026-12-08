@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../../components/ui/Icon.tsx'
 import { initials, roleLabel } from '../../components/ui/initials.ts'
@@ -6,8 +6,9 @@ import { ThemeSwitch } from '../../components/ui/ThemeSwitch.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { useTheme } from '../../theme/ThemeProvider.tsx'
+import { fetchSellerCoverageZones } from '../../services/coverageZones.ts'
 import { prepareOfflineStore } from '../../services/sqlite.ts'
-import { supabaseConfigStatus } from '../../services/supabase.ts'
+import { getSupabase, supabaseConfigStatus } from '../../services/supabase.ts'
 import { StaffCardPanel } from './StaffCardPanel.tsx'
 
 export function ProfilePage() {
@@ -17,6 +18,23 @@ export function ProfilePage() {
   const connection = supabaseConfigStatus()
   const offline = prepareOfflineStore()
   const [signingOut, setSigningOut] = useState(false)
+  const [coverageNames, setCoverageNames] = useState<string[]>([])
+
+  useEffect(() => {
+    const supabase = getSupabase()
+    if (!supabase || !profile?.id) return
+    let alive = true
+    void fetchSellerCoverageZones(supabase, profile.id)
+      .then((zones) => {
+        if (alive) setCoverageNames(zones.map((z) => z.name))
+      })
+      .catch(() => {
+        if (alive) setCoverageNames([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [profile?.id])
 
   return (
     <section className="ap-screen">
@@ -52,6 +70,11 @@ export function ProfilePage() {
             </p>
             <span className="ap-profile-id">{profile?.employeeCode || profile?.jobTitle}</span>
             {profile?.phone ? <span className="ap-profile-id">{profile.phone}</span> : null}
+            <span className="ap-profile-id">
+              {coverageNames.length > 0
+                ? `Cobertura: ${coverageNames.join(', ')}`
+                : 'Sin zona de cobertura asignada'}
+            </span>
           </div>
         </div>
       </div>

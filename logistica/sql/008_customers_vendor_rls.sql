@@ -510,9 +510,18 @@ begin
 end
 $$;
 
+-- default_seller_id = auth.uid() cubre INSERT … RETURNING: la fn
+-- seller_can_access_customer reconsulta y puede fallar en ese chequeo.
 create policy customers_select_scoped
   on public.customers for select to authenticated
-  using (public.is_crm_manager() or public.seller_can_access_customer(id));
+  using (
+    public.is_crm_manager()
+    or public.seller_can_access_customer(id)
+    or (
+      default_seller_id is not null
+      and default_seller_id = auth.uid()
+    )
+  );
 
 -- WITH CHECK no exige default_seller_id/is_active/workbook_id:
 -- authenticated no tiene GRANT INSERT en esas columnas; el BEFORE trigger

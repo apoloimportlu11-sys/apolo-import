@@ -1,0 +1,268 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isLogisticsSchemaMissing } from "@/lib/logistics/warehouses";
+
+export type CoverageGeoJson = {
+  type: "Polygon";
+  coordinates: number[][][];
+};
+
+export type CoverageZone = {
+  id: string;
+  name: string;
+  description: string | null;
+  geojson: CoverageGeoJson;
+  team_id: string | null;
+  is_active: boolean;
+  created_by: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type CoverageZoneAssignment = {
+  id: string;
+  zone_id: string;
+  user_id: string;
+  assigned_by: string | null;
+  created_at?: string;
+  user?: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    is_active: boolean;
+    employee_code: string | null;
+  } | null;
+};
+
+export type CoverageZoneWithAssignments = CoverageZone & {
+  assignments: CoverageZoneAssignment[];
+};
+
+export { isLogisticsSchemaMissing };
+
+export function ringFromLatLngs(
+  points: Array<{ lat: number; lng: number }>
+): number[][] {
+  if (points.length < 3) {
+    throw new Error("El polígono necesita al menos 3 vértices.");
+  }
+  const ring = points.map((p) => [p.lng, p.lat]);
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  if (first[0] !== last[0] || first[1] !== last[1]) {
+    ring.push([first[0], first[1]]);
+  }
+  return ring;
+}
+
+export function polygonFromLatLngs(
+  points: Array<{ lat: number; lng: number }>
+): CoverageGeoJson {
+  return {
+    type: "Polygon",
+    coordinates: [ringFromLatLngs(points)],
+  };
+}
+
+export function latLngsFromGeoJson(
+  geojson: CoverageGeoJson | null | undefined
+): Array<{ lat: number; lng: number }> {
+  const ring = geojson?.coordinates?.[0];
+  if (!Array.isArray(ring) || ring.length < 3) return [];
+  const pts = ring.map((pair) => ({
+    lng: Number(pair[0]),
+    lat: Number(pair[1]),
+  }));
+  if (pts.length >= 2) {
+    const a = pts[0];
+    const b = pts[pts.length - 1];
+    if (a.lat === b.lat && a.lng === b.lng) pts.pop();
+  }
+  return pts.filter(
+    (p) => Number.isFinite(p.lat) && Number.isFinite(p.lng)
+  );
+}
+
+export async function fetchCoverageZones(supabase: SupabaseClient) {
+  const { data, error } = await supabase
+    .from("coverage_zones")
+    .select(
+      "id,name,description,geojson,team_id,is_active,created_by,created_at,updated_at"
+    )
+    .order("name");
+  return { data: (data || []) as CoverageZone[], error };
+}
+
+export async function fetchCoverageZoneAssignments(
+  supabase: SupabaseClient,
+  zoneIds: string[]
+) {
+  if (!zoneIds.length) {
+    return { data: [] as CoverageZoneAssignment[], error: null };
+  }
+  const { data, error } = await supabase
+    .from("coverage_zone_assignments")
+    .select(
+      "id,zone_id,user_id,assigned_by,created_at,user:users!user_id(id,name,email,role,is_active,employee_code)"
+    )
+    .in("zone_id", zoneIds)
+    .order("created_at");
+  return {
+    data: (data || []) as unknown as CoverageZoneAssignment[],
+    error,
+  };
+}
+
+export async function fetchCoverageZonesWithAssignments(
+  supabase: SupabaseClient
+) {
+  const zones = await fetchCoverageZones(supabase);
+  if (zones.error) {
+    return {
+      data: [] as CoverageZoneWithAssignments[],
+      error: zones.error,
+    };
+  }
+  const assignments = await fetchCoverageZoneAssignments(
+    supabase,
+    zones.data.map((z) => z.id)
+  );
+  if (assignments.error) {
+    return {
+      data: [] as CoverageZoneWithAssignments[],
+      error: assignments.error,
+    };
+  }
+  const byZone = new Map<string, CoverageZoneAssignment[]>();
+  for (const row of assignments.data) {
+    const list = byZone.get(row.zone_id) || [];
+    list.push(row);
+    byZone.set(row.zone_id, list);
+  }
+  return {
+    data: zones.data.map((zone) => ({
+      ...zone,
+      assignments: byZone.get(zone.id) || [],
+    })),
+    error: null,
+  };
+}
+
+export async function createCoverageZone(
+  supabase: SupabaseClient,
+  input: {
+    name: string;
+    description?: string | null;
+    geojson: CoverageGeoJson;
+    teamId?: string | null;
+    createdBy?: string | null;
+  }
+) {
+  const name = input.name.trim();
+  if (!name) throw new Error("El nombre de la zona es obligatorio.");
+  if (!input.geojson?.coordinates?.[0]?.length) {
+    throw new Error("Dibuja un polígono antes de guardar.");
+  }
+  const { data, error } = await supabase
+    .from("coverage_zones")
+    .insert({
+      name,
+      description: input.description?.trim() || null,
+      geojson: input.geojson,
+      team_id: input.teamId || null,
+      created_by: input.createdBy || null,
+      is_active: true,
+    })
+    .select(
+      "id,name,description,geojson,team_id,is_active,created_by,created_at,updated_at"
+    )
+    .single();
+  if (error) throw new Error(error.message || "No se pudo crear la zona.");
+  return data as CoverageZone;
+}
+
+export async function updateCoverageZone(
+  supabase: SupabaseClient,
+  zoneId: string,
+  input: {
+    name?: string;
+    description?: string | null;
+    geojson?: CoverageGeoJson;
+    teamId?: string | null;
+    is_active?: boolean;
+  }
+) {
+  const patch: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (input.name !== undefined) {
+    const name = input.name.trim();
+    if (!name) throw new Error("El nombre de la zona es obligatorio.");
+    patch.name = name;
+  }
+  if (input.description !== undefined) {
+    patch.description = input.description?.trim() || null;
+  }
+  if (input.geojson !== undefined) patch.geojson = input.geojson;
+  if (input.teamId !== undefined) patch.team_id = input.teamId || null;
+  if (input.is_active !== undefined) patch.is_active = input.is_active;
+
+  const { data, error } = await supabase
+    .from("coverage_zones")
+    .update(patch)
+    .eq("id", zoneId)
+    .select(
+      "id,name,description,geojson,team_id,is_active,created_by,created_at,updated_at"
+    )
+    .single();
+  if (error) throw new Error(error.message || "No se pudo actualizar la zona.");
+  return data as CoverageZone;
+}
+
+export async function deleteCoverageZone(
+  supabase: SupabaseClient,
+  zoneId: string
+) {
+  const { error } = await supabase
+    .from("coverage_zones")
+    .delete()
+    .eq("id", zoneId);
+  if (error) throw new Error(error.message || "No se pudo eliminar la zona.");
+}
+
+export async function assignCoverageZoneUser(
+  supabase: SupabaseClient,
+  input: {
+    zoneId: string;
+    userId: string;
+    assignedBy?: string | null;
+  }
+) {
+  const { data, error } = await supabase
+    .from("coverage_zone_assignments")
+    .insert({
+      zone_id: input.zoneId,
+      user_id: input.userId,
+      assigned_by: input.assignedBy || null,
+    })
+    .select("id,zone_id,user_id,assigned_by,created_at")
+    .single();
+  if (error) {
+    if (/duplicate|unique/i.test(error.message)) {
+      throw new Error("Esa persona ya está asignada a la zona.");
+    }
+    throw new Error(error.message || "No se pudo asignar la zona.");
+  }
+  return data as CoverageZoneAssignment;
+}
+
+export async function unassignCoverageZoneUser(
+  supabase: SupabaseClient,
+  assignmentId: string
+) {
+  const { error } = await supabase
+    .from("coverage_zone_assignments")
+    .delete()
+    .eq("id", assignmentId);
+  if (error) throw new Error(error.message || "No se pudo quitar la asignación.");
+}

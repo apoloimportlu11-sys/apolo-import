@@ -3,10 +3,13 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  CheckCircle2,
   ExternalLink,
+  LogOut,
   Pencil,
   Plus,
   RefreshCw,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { createBrowserSupabase } from "@/lib/supabase-client";
@@ -17,6 +20,7 @@ import {
   FieldLoading,
 } from "@/components/logistica/FieldState";
 import FieldVisitForm from "@/components/logistica/FieldVisitForm";
+import VisitEvidencePanel from "@/components/logistica/VisitEvidencePanel";
 import {
   VISIT_OUTCOME_LABELS,
   fetchFieldEstablishments,
@@ -27,9 +31,15 @@ import {
 } from "@/lib/logistics/field-read";
 import {
   createSalesVisit,
+  readBrowserPosition,
   updateSalesVisit,
   type CrmCustomer,
 } from "@/lib/logistics/customers";
+import {
+  VISIT_VALIDATION_LABELS,
+  checkoutSalesVisit,
+  validateSalesVisit,
+} from "@/lib/logistics/visit-ops";
 import { isLogisticsRole } from "@/lib/logistics-access";
 
 function formatWhen(iso: string) {
@@ -128,6 +138,55 @@ function LogisticaVisitasContent() {
     return visit.seller_user_id === userId;
   }
 
+  function canValidate(_visit: SalesVisit) {
+    if (!userId) return false;
+    return role === "admin" || role === "supervisor";
+  }
+
+  async function handleCheckout(visit: SalesVisit) {
+    if (!canEditVisit(visit)) return;
+    setSaving(true);
+    try {
+      let lat: number | null = null;
+      let lng: number | null = null;
+      try {
+        const pos = await readBrowserPosition();
+        lat = pos.lat;
+        lng = pos.lng;
+      } catch {
+        /* GPS opcional en checkout */
+      }
+      await checkoutSalesVisit(supabase, visit.id, { lat, lng });
+      toast.success("Checkout registrado");
+      await load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "No se pudo hacer checkout");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleValidate(
+    visit: SalesVisit,
+    status: "aprobada" | "rechazada"
+  ) {
+    if (!userId || !canValidate(visit)) return;
+    setSaving(true);
+    try {
+      await validateSalesVisit(supabase, visit.id, {
+        status,
+        validatedBy: userId,
+        notes: status === "rechazada" ? "Rechazada por supervisor" : null,
+      });
+      toast.success(status === "aprobada" ? "Visita aprobada" : "Visita rechazada");
+      await load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "No se pudo validar");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleSubmit(values: {
     customer_id: string;
     outcome: SalesVisit["outcome"];
@@ -190,7 +249,7 @@ function LogisticaVisitasContent() {
               Visitas
             </h1>
             <p className="mt-1 text-sm text-[var(--logistica-muted)]">
-              Alta y edición de campo con resultado, notas y check-in GPS.
+              Check-in/checkout, evidencias fotográficas y validación del supervisor.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -281,6 +340,19 @@ function LogisticaVisitasContent() {
                     <span className="rounded-full bg-[var(--logistica-accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--logistica-accent)]">
                       {VISIT_OUTCOME_LABELS[visit.outcome] || visit.outcome}
                     </span>
+                    {visit.validation_status ? (
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                          visit.validation_status === "aprobada"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : visit.validation_status === "rechazada"
+                              ? "bg-red-100 text-red-800"
+                              : "bg-[var(--logistica-canvas)] text-[var(--logistica-muted)]"
+                        }`}
+                      >
+                        {VISIT_VALIDATION_LABELS[visit.validation_status]}
+                      </span>
+                    ) : null}
                     {editable ? (
                       <button
                         type="button"
@@ -298,21 +370,69 @@ function LogisticaVisitasContent() {
                     {visit.notes}
                   </p>
                 ) : null}
-                {hasGeo ? (
-                  <a
-                    href={mapsUrl(visit.checkin_lat!, visit.checkin_lng!)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--logistica-accent)] underline-offset-2 hover:underline"
-                  >
-                    Ver check-in GPS
-                    <ExternalLink className="size-3" />
-                  </a>
-                ) : (
-                  <p className="mt-3 text-xs text-[var(--logistica-faint)]">
-                    Sin coordenadas de check-in
-                  </p>
-                )}
+                <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+                  {hasGeo ? (
+                    <a
+                      href={mapsUrl(visit.checkin_lat!, visit.checkin_lng!)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 font-semibold text-[var(--logistica-accent)] underline-offset-2 hover:underline"
+                    >
+                      Check-in GPS
+                      <ExternalLink className="size-3" />
+                    </a>
+                  ) : (
+                    <span className="text-[var(--logistica-faint)]">Sin check-in GPS</span>
+                  )}
+                  {visit.checkout_at ? (
+                    <span className="text-[var(--logistica-muted)]">
+                      Checkout {formatWhen(visit.checkout_at)}
+                    </span>
+                  ) : editable ? (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleCheckout(visit)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--logistica-line)] px-2 py-1 font-semibold"
+                    >
+                      <LogOut className="size-3.5" />
+                      Checkout
+                    </button>
+                  ) : null}
+                  {canValidate(visit) &&
+                  (visit.validation_status || "pendiente") === "pendiente" ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleValidate(visit, "aprobada")}
+                        className="inline-flex items-center gap-1 rounded-md border border-emerald-300 px-2 py-1 font-semibold text-emerald-800"
+                      >
+                        <CheckCircle2 className="size-3.5" />
+                        Aprobar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleValidate(visit, "rechazada")}
+                        className="inline-flex items-center gap-1 rounded-md border border-red-300 px-2 py-1 font-semibold text-red-800"
+                      >
+                        <XCircle className="size-3.5" />
+                        Rechazar
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+                {userId && canOperate ? (
+                  <VisitEvidencePanel
+                    supabase={supabase}
+                    visitId={visit.id}
+                    userId={userId}
+                    canUpload={editable}
+                    evidenceCount={visit.evidence_count}
+                    onChanged={() => void load()}
+                  />
+                ) : null}
               </li>
             );
           })}

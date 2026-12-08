@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { MapPinned, X } from "lucide-react";
 import type { FieldMapPoint, SalesVisit } from "@/lib/logistics/field-read";
+import type { CoverageZone } from "@/lib/logistics/coverage-zones";
 import type { FieldVisitPin } from "@/components/logistica/FieldMapCanvas";
 import FieldMapFilters, {
   DEFAULT_MAP_FILTERS,
@@ -37,6 +38,7 @@ export default function FieldMapBoard({
   points,
   visitPins = [],
   visits = [],
+  coverageZones = [],
   heightClassName,
   pickMode = false,
   draftPin = null,
@@ -53,6 +55,7 @@ export default function FieldMapBoard({
   points: FieldMapPoint[];
   visitPins?: FieldVisitPin[];
   visits?: SalesVisit[];
+  coverageZones?: CoverageZone[];
   heightClassName?: string;
   pickMode?: boolean;
   draftPin?: { lat: number; lng: number } | null;
@@ -149,6 +152,7 @@ export default function FieldMapBoard({
             establishments: points.length,
             visits: visitPins.length,
             visibleEstablishments: filteredPoints.length,
+            coverageZones: coverageZones.filter((z) => z.is_active).length,
           }}
         />
       ) : null}
@@ -159,6 +163,9 @@ export default function FieldMapBoard({
             <MapPinned className="size-3.5 text-[var(--logistica-red)]" />
             {filters.showEstablishments ? filteredPoints.length : 0} locales ·{" "}
             {visibleVisitPins.length} check-ins
+            {filters.showCoverageZones
+              ? ` · ${coverageZones.filter((z) => z.is_active).length} zonas`
+              : ""}
             {pickMode ? " · clic para fijar pin" : ""}
           </p>
           <p className="text-[10px] uppercase tracking-wide text-[var(--logistica-faint)]">
@@ -177,6 +184,8 @@ export default function FieldMapBoard({
           onMapClick={onMapClick}
           showEstablishments={filters.showEstablishments}
           showVisits={filters.showVisits}
+          coverageZones={coverageZones}
+          showCoverageZones={filters.showCoverageZones}
         />
 
         {draftPin ? (

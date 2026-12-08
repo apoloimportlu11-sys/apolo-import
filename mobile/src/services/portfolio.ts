@@ -41,6 +41,7 @@ function mapCustomer(row: CustomerRow, lat: number | null, lng: number | null): 
 /**
  * Cartera del vendedor autenticado.
  * Une asignaciones + default_seller_id, igual que el panel web.
+ * `customers.zone` es solo etiqueta legacy — NO filtrar cartera por cobertura geográfica.
  */
 const customerColumns = 'id,name,contact_name,zone,city,phone,address,document_id,photo_url,is_active,default_seller_id'
 const customerColumnsLegacy = 'id,name,contact_name,zone,city,phone,address,document_id,is_active,default_seller_id'

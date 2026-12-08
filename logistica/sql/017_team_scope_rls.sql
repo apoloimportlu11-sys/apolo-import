@@ -1,0 +1,12 @@
+-- Apolo Logística — Fase C.2 (índice)
+-- NO ejecutar este archivo entero si hubo deadlock.
+-- Aplicar en orden, con `npm run dev` PAUSADO si es posible:
+--
+--   1) 017a_team_scope_helpers.sql
+--   2) 017b_team_scope_customers.sql
+--   3) 017c_team_scope_visits.sql
+--   4) 017d_team_scope_routes_orders.sql
+--   5) 017_team_scope_checklist.sql
+--
+-- El contenido completo original quedó partido en 017a–017d.
+-- Ver logistica/docs/FASE-C.md

@@ -8,6 +8,8 @@ const LOGISTICS_ROLES: LogisticsRole[] = ["admin", "supervisor", "vendor"];
 /** Matriz propia de `/logistica` (no altera admin-permissions). */
 const ROUTE_ROLES: { prefix: string; roles: LogisticsRole[] }[] = [
   { prefix: "/logistica/vendedores", roles: ["admin", "supervisor"] },
+  { prefix: "/logistica/equipos", roles: ["admin", "supervisor"] },
+  { prefix: "/logistica/zonas", roles: ["admin", "supervisor"] },
   { prefix: "/logistica/reportes", roles: ["admin", "supervisor", "vendor"] },
   { prefix: "/logistica/rutas", roles: ["admin", "supervisor", "vendor"] },
   { prefix: "/logistica/mapa", roles: ["admin", "supervisor", "vendor"] },

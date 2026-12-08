@@ -7,6 +7,11 @@ import { useAuth } from '../../hooks/useAuth.tsx'
 import { useGps } from '../../hooks/useGps.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { fetchTodayRoute, type RouteStop } from '../../services/fieldRoute.ts'
+import {
+  fetchSellerCoverageZones,
+  latLngsFromGeoJson,
+  type SellerCoverageZone,
+} from '../../services/coverageZones.ts'
 import { getSupabase } from '../../services/supabase.ts'
 
 type MapPin = {
@@ -19,11 +24,14 @@ type MapPin = {
   sequence?: number
 }
 
+const DEFAULT_CENTER: L.LatLngExpression = [-12.0686, -75.2103]
+
 export function MapPage() {
   const { profile } = useAuth()
   const gps = useGps()
   const { customers } = usePortfolio()
   const [stops, setStops] = useState<RouteStop[]>([])
+  const [coverageZones, setCoverageZones] = useState<SellerCoverageZone[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const mapNode = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -32,12 +40,19 @@ export function MapPage() {
     const supabase = getSupabase()
     if (!supabase || !profile?.id) return
     let active = true
-    fetchTodayRoute(supabase, profile.id)
-      .then((route) => {
-        if (active) setStops(route?.stops || [])
+    Promise.all([
+      fetchTodayRoute(supabase, profile.id),
+      fetchSellerCoverageZones(supabase, profile.id),
+    ])
+      .then(([route, zones]) => {
+        if (!active) return
+        setStops(route?.stops || [])
+        setCoverageZones(zones)
       })
       .catch(() => {
-        if (active) setStops([])
+        if (!active) return
+        setStops([])
+        setCoverageZones([])
       })
     return () => {
       active = false
@@ -45,6 +60,7 @@ export function MapPage() {
   }, [profile?.id])
 
   const pins = useMemo(() => {
+    // Solo cartera/ruta asignada — nunca todos los locales de la cobertura.
     const byId = new Map(customers.map((customer) => [customer.id, customer]))
     const listed: MapPin[] = []
     const seen = new Set<string>()
@@ -78,11 +94,17 @@ export function MapPage() {
 
   const missingStops = stops.filter((stop) => !pins.some((pin) => pin.id === stop.customerId))
   const selected = pins.find((pin) => pin.id === selectedId) ?? pins[0] ?? null
+  const coverageLabel =
+    coverageZones.length === 0
+      ? null
+      : coverageZones.length === 1
+        ? coverageZones[0].name
+        : `${coverageZones.length} zonas`
 
   useEffect(() => {
     const node = mapNode.current
     if (!node) return
-    const map = L.map(node, { zoomControl: true }).setView([-12.0464, -77.0428], 12)
+    const map = L.map(node, { zoomControl: true }).setView(DEFAULT_CENTER, 13)
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap',
       maxZoom: 19,
@@ -99,6 +121,25 @@ export function MapPage() {
     if (!map) return
     const layer = L.layerGroup().addTo(map)
     const bounds = L.latLngBounds([])
+
+    for (const zone of coverageZones) {
+      const pts = latLngsFromGeoJson(zone.geojson)
+      if (pts.length < 3) continue
+      const poly = L.polygon(
+        pts.map((p) => [p.lat, p.lng] as L.LatLngExpression),
+        {
+          color: '#0B3A66',
+          weight: 2,
+          fillColor: '#0B3A66',
+          fillOpacity: 0.12,
+          interactive: false,
+        },
+      )
+      poly.bindTooltip(`Cobertura · ${zone.name}`, { sticky: true })
+      poly.addTo(layer)
+      for (const pt of pts) bounds.extend([pt.lat, pt.lng])
+    }
+
     for (const pin of pins) {
       const marker = L.marker([pin.lat, pin.lng], {
         icon: L.divIcon({
@@ -124,14 +165,18 @@ export function MapPage() {
       }).addTo(layer)
       bounds.extend([gps.position.lat, gps.position.lng])
     }
-    if (pins.length === 0 && gps.position) map.setView([gps.position.lat, gps.position.lng], 15)
-    else if (pins.length === 1) map.setView(bounds.getCenter(), 15)
-    else if (bounds.isValid()) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 16 })
+    if (pins.length === 0 && !coverageZones.length && gps.position) {
+      map.setView([gps.position.lat, gps.position.lng], 15)
+    } else if (pins.length === 1 && coverageZones.length === 0) {
+      map.setView(bounds.getCenter(), 15)
+    } else if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 16 })
+    }
     map.invalidateSize()
     return () => {
       layer.remove()
     }
-  }, [pins, gps.position])
+  }, [pins, gps.position, coverageZones])
 
   return (
     <section className="ap-screen">
@@ -141,10 +186,9 @@ export function MapPage() {
             <p className="ap-eyebrow">Ruta de hoy</p>
             <h1 className="ap-title">Mapa</h1>
             <p className="ap-sub">
-              {gps.status === 'on'
-                ? 'Tu ubicación está en el mapa'
-                : gps.label}
-              {pins.length > 0 ? ` · ${pins.length} locales` : ''}
+              {gps.status === 'on' ? 'Tu ubicación está en el mapa' : gps.label}
+              {coverageLabel ? ` · cobertura ${coverageLabel}` : ''}
+              {pins.length > 0 ? ` · ${pins.length} de tu cartera` : ''}
             </p>
           </div>
         </div>
@@ -153,6 +197,13 @@ export function MapPage() {
       <div className="ap-map-card">
         <div ref={mapNode} className="ap-leaflet" />
       </div>
+
+      {coverageZones.length > 0 ? (
+        <p className="ap-map-note">
+          El área sombreada es tu cobertura geográfica. Los pines son solo
+          establecimientos asignados — no todos los locales del área.
+        </p>
+      ) : null}
 
       {selected ? (
         <article className="ap-map-sheet ap-map-sheet-static">
@@ -179,7 +230,11 @@ export function MapPage() {
       ) : (
         <div className="ap-offline">
           <Icon name="alert" className="od-icon i-16" />
-          <span>Tu GPS está en el mapa. Los locales de la zona todavía no tienen coordenadas propias.</span>
+          <span>
+            {coverageZones.length > 0
+              ? 'Ves tu zona de cobertura. Aún no hay locales de tu cartera con GPS.'
+              : 'Tu GPS está en el mapa. Aún no hay locales de tu cartera con coordenadas.'}
+          </span>
         </div>
       )}
 

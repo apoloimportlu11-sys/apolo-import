@@ -599,6 +599,11 @@
     .ap-map-meta span { display: inline-flex; align-items: center; gap: 4px; font: 600 11px/1 var(--ap-font-body); color: var(--ap-muted); }
 
     .ap-map-sheet-static { position: static; margin-top: 12px; }
+    .ap-map-note {
+      margin: 10px 2px 0;
+      font: 600 12px/1.4 var(--ap-font-body);
+      color: var(--ap-muted);
+    }
     .ap-leaflet { height: 420px; width: 100%; z-index: 0; }
     .leaflet-container img { max-width: none; }
     .ap-leaflet-pin {

@@ -1,0 +1,51 @@
+tablename,policyname,permissive,roles,cmd,qual,with_check
+customer_assignments,customer_assignments_delete_manager,PERMISSIVE,{authenticated},DELETE,is_crm_manager(),null
+customer_assignments,customer_assignments_insert_manager,PERMISSIVE,{authenticated},INSERT,null,is_crm_manager()
+customer_assignments,customer_assignments_select_scoped,PERMISSIVE,{authenticated},SELECT,(is_crm_manager() OR (seller_user_id = auth.uid())),null
+customer_assignments,customer_assignments_update_manager,PERMISSIVE,{authenticated},UPDATE,is_crm_manager(),is_crm_manager()
+customer_locations,customer_locations_delete_manager,PERMISSIVE,{authenticated},DELETE,is_crm_manager(),null
+customer_locations,customer_locations_insert_scoped,PERMISSIVE,{authenticated},INSERT,null,seller_can_access_customer(customer_id)
+customer_locations,customer_locations_select_scoped,PERMISSIVE,{authenticated},SELECT,seller_can_access_customer(customer_id),null
+customer_locations,customer_locations_update_scoped,PERMISSIVE,{authenticated},UPDATE,seller_can_access_customer(customer_id),seller_can_access_customer(customer_id)
+customer_workbooks,customer_workbooks_delete_manager,PERMISSIVE,{authenticated},DELETE,is_crm_manager(),null
+customer_workbooks,customer_workbooks_insert_manager,PERMISSIVE,{authenticated},INSERT,null,is_crm_manager()
+customer_workbooks,customer_workbooks_select_seller,PERMISSIVE,{authenticated},SELECT,is_crm_seller(),null
+customer_workbooks,customer_workbooks_update_manager,PERMISSIVE,{authenticated},UPDATE,is_crm_manager(),is_crm_manager()
+customers,customers_delete_manager,PERMISSIVE,{authenticated},DELETE,is_crm_manager(),null
+customers,customers_insert_scoped,PERMISSIVE,{authenticated},INSERT,null,(is_crm_manager() OR is_active_vendor())
+customers,customers_select_scoped,PERMISSIVE,{authenticated},SELECT,(is_crm_manager() OR seller_can_access_customer(id)),null
+customers,customers_update_scoped,PERMISSIVE,{authenticated},UPDATE,(is_crm_manager() OR (is_active_vendor() AND seller_can_access_customer(id))),(is_crm_manager() OR (is_active_vendor() AND seller_can_access_customer(id)))
+delivery_routes,delivery_routes_access,PERMISSIVE,{authenticated},ALL,(is_delivery_manager() OR (driver_user_id = auth.uid())),(is_delivery_manager() OR (driver_user_id = auth.uid()))
+field_route_stops,field_route_stops_select,PERMISSIVE,{authenticated},SELECT,(EXISTS field_routes manager/seller),null
+field_route_stops,field_route_stops_write,PERMISSIVE,{authenticated},ALL,(EXISTS field_routes manager/seller),(EXISTS field_routes manager/seller)
+field_routes,field_routes_select,PERMISSIVE,{authenticated},SELECT,(is_crm_manager() OR (seller_user_id = auth.uid())),null
+field_routes,field_routes_write,PERMISSIVE,{authenticated},ALL,is_crm_manager(),is_crm_manager()
+order_lines,order_lines_delete_manager,PERMISSIVE,{authenticated},DELETE,is_orders_manager(),null
+order_lines,order_lines_insert_scoped,PERMISSIVE,{authenticated},INSERT,null,(is_warehouse_ops() OR order_owned_by_current_vendor(order_id))
+order_lines,order_lines_select_scoped,PERMISSIVE,{authenticated},SELECT,order_readable(order_id),null
+order_lines,order_lines_update_scoped,PERMISSIVE,{authenticated},UPDATE,(is_warehouse_ops() OR order_owned_by_current_vendor(order_id)),(is_warehouse_ops() OR order_owned_by_current_vendor(order_id))
+order_status_history,order_status_history_delete_manager,PERMISSIVE,{authenticated},DELETE,is_orders_manager(),null
+order_status_history,order_status_history_insert_scoped,PERMISSIVE,{authenticated},INSERT,null,(is_warehouse_ops() OR order_owned_by_current_vendor(order_id))
+order_status_history,order_status_history_select_scoped,PERMISSIVE,{authenticated},SELECT,order_readable(order_id),null
+order_status_history,order_status_history_update_manager,PERMISSIVE,{authenticated},UPDATE,is_orders_manager(),is_orders_manager()
+orders,orders_delete_manager,PERMISSIVE,{authenticated},DELETE,is_orders_manager(),null
+orders,orders_insert_scoped,PERMISSIVE,{authenticated},INSERT,null,(is_orders_manager() OR (is_active_vendor() AND (seller_user_id = auth.uid()) AND seller_can_access_customer(customer_id)))
+orders,orders_select_scoped,PERMISSIVE,{authenticated},SELECT,(is_warehouse_ops() OR (seller_user_id = auth.uid()) OR seller_can_access_customer(customer_id)),null
+orders,orders_update_scoped,PERMISSIVE,{authenticated},UPDATE,(is_warehouse_ops() OR (is_active_vendor() AND (seller_user_id = auth.uid()))),vendor_order_update_ok(...)
+pick_list_lines,pick_list_lines_delete_warehouse,PERMISSIVE,{authenticated},DELETE,is_warehouse_ops(),null
+pick_list_lines,pick_list_lines_insert_scoped,PERMISSIVE,{authenticated},INSERT,null,pick_list_accessible(pick_list_id)
+pick_list_lines,pick_list_lines_select_scoped,PERMISSIVE,{authenticated},SELECT,pick_list_accessible(pick_list_id),null
+pick_list_lines,pick_list_lines_update_scoped,PERMISSIVE,{authenticated},UPDATE,pick_list_accessible(pick_list_id),pick_list_accessible(pick_list_id)
+pick_lists,pick_lists_delete_warehouse,PERMISSIVE,{authenticated},DELETE,is_warehouse_ops(),null
+pick_lists,pick_lists_insert_scoped,PERMISSIVE,{authenticated},INSERT,null,(is_warehouse_ops() OR order_owned_by_current_vendor(order_id))
+pick_lists,pick_lists_select_scoped,PERMISSIVE,{authenticated},SELECT,(is_warehouse_ops() OR order_owned_by_current_vendor(order_id)),null
+pick_lists,pick_lists_update_scoped,PERMISSIVE,{authenticated},UPDATE,(is_warehouse_ops() OR order_owned_by_current_vendor(order_id)),(is_warehouse_ops() OR order_owned_by_current_vendor(order_id))
+route_stops,route_stops_access,PERMISSIVE,{authenticated},ALL,delivery manager or driver,delivery manager or driver
+sales_visits,sales_visits_delete_manager,PERMISSIVE,{authenticated},DELETE,is_crm_manager(),null
+sales_visits,sales_visits_insert_scoped,PERMISSIVE,{authenticated},INSERT,null,(is_crm_manager() OR (is_active_vendor() AND (seller_user_id = auth.uid()) AND seller_can_access_customer(customer_id)))
+sales_visits,sales_visits_select_scoped,PERMISSIVE,{authenticated},SELECT,(is_crm_manager() OR (seller_user_id = auth.uid())),null
+sales_visits,sales_visits_update_scoped,PERMISSIVE,{authenticated},UPDATE,(is_crm_manager() OR (seller_user_id = auth.uid())),(is_crm_manager() OR (is_active_vendor() AND (seller_user_id = auth.uid()) AND seller_can_access_customer(customer_id)))
+users,users_admin_delete,PERMISSIVE,{public},DELETE,is_admin(),null
+users,users_insert_own,PERMISSIVE,{public},INSERT,null,((id = auth.uid()) OR is_admin())
+users,users_select_own,PERMISSIVE,{public},SELECT,own OR email match OR is_admin(),null
+users,users_update_own,PERMISSIVE,{public},UPDATE,own OR is_admin(),admin OR (own AND role unchanged)

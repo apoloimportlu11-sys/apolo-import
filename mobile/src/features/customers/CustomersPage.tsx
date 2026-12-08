@@ -1,13 +1,41 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { EmptyState, ErrorState } from '../../components/feedback/Status.tsx'
 import { Icon } from '../../components/ui/Icon.tsx'
 import { initials } from '../../components/ui/initials.ts'
+import { useAuth } from '../../hooks/useAuth.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
+import { fetchSellerCoverageZones } from '../../services/coverageZones.ts'
+import { getSupabase } from '../../services/supabase.ts'
 
 export function CustomersPage() {
+  const { profile } = useAuth()
   const { customers, error, refresh } = usePortfolio()
   const [query, setQuery] = useState('')
+  const [coverageLabel, setCoverageLabel] = useState<string | null>(null)
+
+  useEffect(() => {
+    const supabase = getSupabase()
+    if (!supabase || !profile?.id) return
+    let alive = true
+    void fetchSellerCoverageZones(supabase, profile.id)
+      .then((zones) => {
+        if (!alive) return
+        setCoverageLabel(
+          zones.length === 0
+            ? null
+            : zones.length === 1
+              ? zones[0].name
+              : `${zones.length} zonas`,
+        )
+      })
+      .catch(() => {
+        if (alive) setCoverageLabel(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [profile?.id])
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -52,8 +80,14 @@ export function CustomersPage() {
       <header className="ap-head">
         <div className="ap-head-row">
           <div>
-            <p className="ap-eyebrow">Cartera · {customers.length} asignados</p>
+            <p className="ap-eyebrow">
+              Cartera · {customers.length} asignados
+              {coverageLabel ? ` · cobertura ${coverageLabel}` : ''}
+            </p>
             <h1 className="ap-title">Clientes</h1>
+            <p className="ap-sub">
+              Solo establecimientos asignados. La cobertura del mapa no agrega locales.
+            </p>
           </div>
           <Link className="ap-iconbtn red" to="/mapa" aria-label="Ver en el mapa">
             <Icon name="map" className="od-icon i-20" />

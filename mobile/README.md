@@ -9,13 +9,14 @@ Aplicación Android del vendedor. Es independiente del panel Next.js en `Apolos/
 - Tailwind 4 con tokens de claro y oscuro. La preferencia queda en `localStorage` (`apolo-vendedor-theme`).
 - Login real con Supabase Auth (email/password). Solo roles `vendor`, `supervisor` o `admin`.
 - Clientes, inicio, mapa y ficha leen la cartera asignada (`customer_assignments` + `default_seller_id`).
+- Mapa: polígono de `coverage_zones` asignadas + pines solo de cartera/ruta (zona ≠ locales del área).
 - Visitas y pedidos aún no se persisten en Supabase.
 - `@capacitor-community/sqlite` está instalado y referenciado. No abre base ni sincroniza.
 - No hay GPS en segundo plano.
 
 ## Comandos
 
-Desde `Apolos/mobile`:
+Desde `mobile/`:
 
 ```bash
 npm install

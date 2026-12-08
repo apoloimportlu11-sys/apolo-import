@@ -1,0 +1,130 @@
+table_name,column_name,data_type,is_nullable
+account_activation_tokens,id,uuid,NO
+account_activation_tokens,user_id,uuid,NO
+account_activation_tokens,token_hash,text,NO
+account_activation_tokens,expires_at,timestamp with time zone,NO
+account_activation_tokens,used_at,timestamp with time zone,YES
+account_activation_tokens,created_by,uuid,YES
+account_activation_tokens,created_at,timestamp with time zone,NO
+customer_assignments,id,uuid,NO
+customer_assignments,customer_id,uuid,NO
+customer_assignments,seller_user_id,uuid,NO
+customer_assignments,is_primary,boolean,NO
+customer_assignments,assigned_by,uuid,YES
+customer_assignments,created_at,timestamp with time zone,NO
+customer_locations,id,uuid,NO
+customer_locations,customer_id,uuid,NO
+customer_locations,label,text,NO
+customer_locations,address,text,YES
+customer_locations,city,text,YES
+customer_locations,reference_note,text,YES
+customer_locations,lat,double precision,YES
+customer_locations,lng,double precision,YES
+customer_locations,is_primary,boolean,NO
+customer_locations,created_at,timestamp with time zone,NO
+customer_locations,updated_at,timestamp with time zone,NO
+customers,id,uuid,NO
+customers,name,text,NO
+customers,phone,text,YES
+customers,email,text,YES
+customers,city,text,YES
+customers,notes,text,YES
+customers,created_at,timestamp with time zone,NO
+customers,updated_at,timestamp with time zone,NO
+customers,document_id,text,YES
+customers,address,text,YES
+customers,is_active,boolean,YES
+customers,default_seller_id,uuid,YES
+customers,contact_name,text,YES
+customers,sheet_extra,jsonb,YES
+customers,zone,text,YES
+customers,workbook_id,uuid,YES
+customers,photo_url,text,YES
+delivery_routes,id,uuid,NO
+delivery_routes,code,text,NO
+delivery_routes,route_date,date,NO
+delivery_routes,driver_user_id,uuid,YES
+delivery_routes,warehouse_id,uuid,YES
+delivery_routes,status,text,NO
+delivery_routes,notes,text,YES
+delivery_routes,started_at,timestamp with time zone,YES
+delivery_routes,closed_at,timestamp with time zone,YES
+delivery_routes,created_by,uuid,YES
+delivery_routes,created_at,timestamp with time zone,NO
+delivery_routes,updated_at,timestamp with time zone,NO
+field_route_stops,id,uuid,NO
+field_route_stops,route_id,uuid,NO
+field_route_stops,customer_id,uuid,NO
+field_route_stops,sequence,integer,NO
+field_route_stops,status,text,NO
+field_route_stops,notes,text,YES
+field_route_stops,created_at,timestamp with time zone,NO
+field_routes,id,uuid,NO
+field_routes,code,text,NO
+field_routes,route_date,date,NO
+field_routes,seller_user_id,uuid,NO
+field_routes,status,text,NO
+field_routes,notes,text,YES
+field_routes,created_by,uuid,YES
+field_routes,created_at,timestamp with time zone,NO
+field_routes,updated_at,timestamp with time zone,NO
+orders,id,uuid,NO
+orders,code,text,NO
+orders,customer_id,uuid,YES
+orders,quote_id,uuid,YES
+orders,seller_user_id,uuid,YES
+orders,warehouse_id,uuid,YES
+orders,status,text,NO
+orders,client_name,text,YES
+orders,phone,text,YES
+orders,city,text,YES
+orders,notes,text,YES
+orders,total_units,integer,NO
+orders,created_at,timestamp with time zone,NO
+orders,updated_at,timestamp with time zone,NO
+orders,pick_list_id,uuid,YES
+orders,delivery_route_id,uuid,YES
+route_stops,id,uuid,NO
+route_stops,route_id,uuid,NO
+route_stops,order_id,uuid,NO
+route_stops,sequence,integer,NO
+route_stops,status,text,NO
+route_stops,client_name,text,YES
+route_stops,address,text,YES
+route_stops,city,text,YES
+route_stops,phone,text,YES
+route_stops,checkin_lat,double precision,YES
+route_stops,checkin_lng,double precision,YES
+route_stops,pod_notes,text,YES
+route_stops,failed_reason,text,YES
+route_stops,delivered_at,timestamp with time zone,YES
+route_stops,created_at,timestamp with time zone,NO
+route_stops,updated_at,timestamp with time zone,NO
+sales_visits,id,uuid,NO
+sales_visits,customer_id,uuid,NO
+sales_visits,seller_user_id,uuid,NO
+sales_visits,location_id,uuid,YES
+sales_visits,visited_at,timestamp with time zone,NO
+sales_visits,checkin_lat,double precision,YES
+sales_visits,checkin_lng,double precision,YES
+sales_visits,outcome,text,NO
+sales_visits,notes,text,YES
+sales_visits,created_at,timestamp with time zone,NO
+sales_visits,updated_at,timestamp with time zone,NO
+users,id,uuid,NO
+users,name,text,NO
+users,email,text,NO
+users,role,text,NO
+users,is_active,boolean,NO
+users,created_at,timestamp with time zone,NO
+users,updated_at,timestamp with time zone,NO
+users,document_id,text,YES
+users,phone,text,YES
+users,employee_code,text,YES
+users,job_title,text,YES
+users,hire_date,date,YES
+users,notes,text,YES
+users,must_change_password,boolean,NO
+users,deactivated_at,timestamp with time zone,YES
+users,deactivated_by,uuid,YES
+users,photo_url,text,YES

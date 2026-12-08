@@ -5,6 +5,7 @@ export type MapPrecisionFilter = "all" | "exact" | "approx";
 export type FieldMapFilterState = {
   showEstablishments: boolean;
   showVisits: boolean;
+  showCoverageZones: boolean;
   precision: MapPrecisionFilter;
   zone: string;
 };
@@ -12,6 +13,7 @@ export type FieldMapFilterState = {
 export const DEFAULT_MAP_FILTERS: FieldMapFilterState = {
   showEstablishments: true,
   showVisits: true,
+  showCoverageZones: true,
   precision: "all",
   zone: "",
 };
@@ -30,6 +32,7 @@ export default function FieldMapFilters({
     establishments: number;
     visits: number;
     visibleEstablishments: number;
+    coverageZones?: number;
   };
   compact?: boolean;
 }) {
@@ -60,6 +63,20 @@ export default function FieldMapFilters({
         />
         Check-ins ({counts.visits})
       </label>
+
+      {(counts.coverageZones ?? 0) > 0 || value.showCoverageZones ? (
+        <label className="inline-flex items-center gap-1.5 rounded-md border border-[var(--logistica-line)] px-2.5 py-1.5 text-xs font-semibold">
+          <input
+            type="checkbox"
+            checked={value.showCoverageZones}
+            onChange={(e) =>
+              onChange({ ...value, showCoverageZones: e.target.checked })
+            }
+            className="accent-[var(--logistica-cta)]"
+          />
+          Cobertura ({counts.coverageZones ?? 0})
+        </label>
+      ) : null}
 
       {!compact ? (
         <>

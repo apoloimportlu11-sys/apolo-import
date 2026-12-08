@@ -29,7 +29,9 @@ export type WarehouseWithStats = Warehouse & {
   units_on_hand: number;
 };
 
-const MISSING_TABLE = /schema cache|does not exist|PGRST205|relation/i;
+// No usar solo "relation": PostgREST dice "relationship" en embeds ambiguos (PGRST201).
+const MISSING_TABLE =
+  /schema cache|PGRST205|does not exist|Could not find the table|relation \"[^\"]+\" does not exist/i;
 
 export function isLogisticsSchemaMissing(error: { message?: string } | null | undefined) {
   return Boolean(error?.message && MISSING_TABLE.test(error.message));

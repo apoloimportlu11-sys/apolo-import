@@ -89,3 +89,31 @@
 - **Trade-offs**: Algunas pantallas actuales (p. ej. visitas operativas con alta GPS) pueden quedar como transición o moverse a rol vendor/móvil; el dashboard debe pivotar a KPIs, colas de reportes y acciones de asignación.
 - **Files affected**: `app/logistica/**`, `components/logistica/**` (evolución futura)
 - **Fases**: 1 monitoreo (hecho) → 2 rutas → 3 cartera → 4 campo vendor aparte → 5 repartidores
+
+## [DEC-014] Logística = solo monitoreo; móvil = operación de campo (zona ≠ cartera)
+- **Date**: 2026-12-08
+- **Choice**:
+  1. `/logistica` (admin/supervisor): **centro de monitoreo en vivo** — pedidos por establecimiento, mapa con locales, **recorrido completo del vendedor** (traza calle a calle, no solo pins de visitas), establecimientos visitados. Reparto fuera de alcance por ahora.
+  2. App móvil (vendedor): **operación** — opuesta a logística. Alta de establecimientos nuevos, visitas y pedidos solo de lo asignado. **No** lista todos los locales de una zona.
+  3. **Zona** = polígono/cobertura geográfica (calles a cubrir) que admin/supervisor dibuja y asigna. **Cartera** = establecimientos concretos asignados para visitar. Zona no implica ver todos los locales dentro.
+  4. Mapas: no limitarse a OSM básico; se pueden añadir capas/plugins (tracking, polilíneas, geofence) según haga falta.
+- **Reason**: Clarificación explícita del usuario; evita fuga de cartera por zona y fija el producto “comando vs campo”.
+- **Alternatives**: Mostrar todos los customers de una zone al vendor; tracking solo por puntos de visita.
+- **Trade-offs**: Requiere `gps_pings`/traza + polígonos de zona + UI móvil reorientada; parte del hub actual (alta visitas en web) pasa a ser secundaria o solo supervisión.
+- **Files affected**: `app/logistica/**`, `mobile/**`, futuro SQL zona/gps (Fase G + modelo zona)
+
+## [DEC-013] Fase C en dos pasos (equipos primero, luego scope RLS)
+- **Date**: 2026-12-08
+- **Choice**: C.1 teams; C.2 redefine `is_crm_manager`/`is_orders_manager` a **solo admin**; supervisor acotado con `staff_supervises_user` + `seller_can_access_customer` por equipo. Un solo admin (`apoloimportlu11`).
+- **Reason**: Supervisor global era inseguro; admin único no necesita peer supervisors globales
+- **Alternatives**: Mantener `is_crm_manager` con OR team-scoped (más confuso)
+- **Trade-offs**: Supervisor sin membresía pierde CRM hasta asignarlo a un equipo
+- **Files affected**: `logistica/sql/016_*.sql`, `017_team_scope_rls.sql`, `app/logistica/equipos`, `lib/logistics/teams.ts`
+
+## [DEC-012] Fase A RLS: no reaplicar 006/008 (ya live)
+- **Date**: 2026-12-08
+- **Choice**: Dar por aplicado el cierre RLS de campo (`006` + `008` customers) tras introspección live; no re-ejecutar migraciones salvo fallo de verify.
+- **Reason**: Políticas, triggers, RPC e índice coinciden con el SQL del repo (checklist 21/21).
+- **Alternatives**: Reaplicar idempotente «por si acaso»
+- **Trade-offs**: Gap restante: `users` no deja listar personal a supervisor (Fase C). Verifies `006`/`008` OK tras parche SELECT RETURNING.
+- **Files affected**: `logistica/sql/006_*.sql`, `logistica/sql/008_*.sql`, `logistica/docs/FASE-A-*`

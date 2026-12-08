@@ -5,6 +5,7 @@ import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { initials } from '../../components/ui/initials.ts'
 import { Icon } from '../../components/ui/Icon.tsx'
 import { fetchTodayRoute, type TodayRoute } from '../../services/fieldRoute.ts'
+import { fetchSellerCoverageZones } from '../../services/coverageZones.ts'
 import { getSupabase } from '../../services/supabase.ts'
 
 function todayLabel() {
@@ -34,7 +35,7 @@ export function DashboardPage() {
   const { customers } = usePortfolio()
   const first = profile?.name?.trim().split(/\s+/)[0] || 'Vendedor'
   const count = customers.length
-  const zone = customers[0]?.zone || 'Tu cartera'
+  const [coverageLabel, setCoverageLabel] = useState<string | null>(null)
   const [route, setRoute] = useState<TodayRoute | null>(null)
   const [routeError, setRouteError] = useState<string | null>(null)
 
@@ -42,9 +43,20 @@ export function DashboardPage() {
     const supabase = getSupabase()
     if (!supabase || !profile) return
     let alive = true
-    void fetchTodayRoute(supabase, profile.id)
-      .then((next) => {
-        if (alive) setRoute(next)
+    void Promise.all([
+      fetchTodayRoute(supabase, profile.id),
+      fetchSellerCoverageZones(supabase, profile.id),
+    ])
+      .then(([next, zones]) => {
+        if (!alive) return
+        setRoute(next)
+        setCoverageLabel(
+          zones.length === 0
+            ? null
+            : zones.length === 1
+              ? zones[0].name
+              : `${zones.length} zonas de cobertura`,
+        )
       })
       .catch((err) => {
         if (alive) setRouteError(err instanceof Error ? err.message : 'No se pudo leer la ruta.')
@@ -68,7 +80,8 @@ export function DashboardPage() {
               {greeting()}, {first}
             </h1>
             <p className="ap-sub">
-              {route?.notes || `${zone} · ${count} cliente${count === 1 ? '' : 's'}`}
+              {route?.notes ||
+                `${coverageLabel || 'Tu cartera'} · ${count} cliente${count === 1 ? '' : 's'}`}
             </p>
           </div>
           <Link className="ap-avatar-btn" to="/perfil" aria-label="Abrir perfil">
@@ -84,9 +97,11 @@ export function DashboardPage() {
             {count} cliente{count === 1 ? '' : 's'}
           </p>
           <p className="ap-hero-sub">
-            {route
-              ? `${visited} de ${stops.length} paradas de la ruta`
-              : 'Cuando te cubran una zona, los clientes aparecen aquí y en la ruta.'}
+            {coverageLabel
+              ? `Cobertura ${coverageLabel}. Los clientes son solo los asignados, no todos los del área.`
+              : route
+                ? `${visited} de ${stops.length} paradas de la ruta`
+                : 'Tu cartera son establecimientos asignados. La zona de cobertura se ve en el mapa.'}
           </p>
         </div>
         <div className="ap-ring" role="img" aria-label={`${progress}% de la ruta`}>

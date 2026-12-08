@@ -1,6 +1,10 @@
 # Features
 
 ## Completed
+- Fase F.1 visitas (2026-12-08): checkout/validación/evidencias live (checklist 018 12/12). UI `/logistica/visitas` + `VisitEvidencePanel`. Sync móvil = F.2.
+- Fase C.1 equipos (2026-12-08): SQL `016` live. UI `/logistica/equipos`.
+- Fase C.2 team-scope (2026-12-08): `017a–d` aplicados en vivo (checklist 8/8). `is_crm_manager` solo admin; supervisor acotado por equipo.
+- Fase A RLS live (2026-12-08): `006` + `008` en Supabase; parche `008_patch_select_returning.sql`; verifies `006` (políticas) + `008` (comportamental) OK. Gap residual: listado `users` para supervisor (Fase C).
 - Hub monitoreo `/logistica` Fase 1 (2026-12-05): home reorientado a supervisión — KPIs (hoy/7d/pendientes/fallidas/GPS/vendedores), Atención accionable, feed de reportes, outcomes, ranking, mapa preview. Componentes `MonitorKpiStrip` + `MonitorAlerts`. Sin designación aún (Fases 2–5).
 - Visitas operativas `/logistica/visitas` (2026-12-05): alta/edición con establecimiento, outcome, notas y check-in GPS (`createSalesVisit` / `updateSalesVisit`). UI `FieldVisitForm`; vendor solo edita propias; deep-link `?customer=` desde ficha del mapa («Registrar visita»). Sin borrado ni fotos en este pase.
 - Mapa de campo `/logistica/mapa` (2026-12-05): Leaflet + OpenStreetMap + **clusters** (`leaflet.markercluster`), filtros (locales/check-ins/precisión/zona), ficha rica (GPS, visitas, acciones). Asignar/Eliminar GPS, Registrar todos (`/api/logistica/geocode`). Precisión en `reference_note` (`geo:*`). Deps: `leaflet`, `leaflet.markercluster`. Cartera: 162/162.
@@ -11,8 +15,8 @@
 - Admin `/admin/codigos-barras`: etiquetas térmicas B/N (40×30–70×50 mm). Imprimir ya, guardar HTML/PNG, o lotes en localStorage para imprimir después. `print-inventory-barcodes.ts`, `barcode-label-preview.tsx`, `codigos-barras/page.tsx` (2026-11-27).
 - Agotado: modal «No disponible por el momento» (estilo catálogo, mejorado) con alternativas; Detalles/Consultar en tarjeta y quick view. No cotiza el agotado. `product-unavailable-panel.tsx`, `catalog-product-card.tsx`, `product-quick-view.tsx` (2026-11-25).
 - Nosotros → Marcas aliadas: muro de logos desde marcas activas de Admin (excluye casa); logo_url con fallback canónico (2026-11-25). `components/about.tsx`, `lib/catalog/canonical-brands.ts`
-- Catálogo vivo 2026-11-22: **172** productos `cat-*` activos; limpieza borró 680 `xlsx-*` + 23 `prod-*` inactivos (`scripts/cleanup_inactive_imports.js`)
-- Import Excel (hist.): ~8482 → curado ~685 xlsx (2026-11-20) → todos `xlsx-*` eliminados al quedar inactivos (2026-11-22); scripts `parse_multimarcas_excel.py` + `import_multimarcas_products.js` siguen disponibles
+- Completar Overts/Prestone 2026-11-27: insert-only desde `datos/catalogo_overts_prestone.json` (no reemplaza existentes); +24 altas (Overts 60, Prestone 31); sync de presentaciones faltantes con `--presentations-only`. Script `scripts/import_overts_prestone_catalog.js`
+- Catálogo vivo: productos `cat-*` activos; limpieza hist. borró 680 `xlsx-*` + 23 `prod-*` (`scripts/cleanup_inactive_imports.js`)
 - `short_description` / títulos de sección Excel: `getProductLineCategory` en `lib/product-grouping.ts`
 - Playwright E2E 2026-11-14: 9 tests Chromium (smoke, drawer cotización, cookies, admin gate) — `e2e/`, puerto `3100` via `next start`, CI job `e2e`
 - ESLint 2026-11-14: 0 errors / 0 warnings (unused, any→unknown/tipos, purity/static-components, caughtErrors `^_`)
@@ -51,6 +55,8 @@
 - Vitrinas 2026-11-11: vendidos, populares y recomendados en un escenario de tres tarjetas — `components/home/featured-showcase.tsx`
 
 ## Planned
+- Sprint 01 P0 cerrado en código: zonas Z1–Z6 + G0 `gps_pings` (checklists OK). Demo DoD: dibujar Tambo + asignar. Ref `logistica/docs/SPRINT-01-ZONAS-TRAZA.md`
+- Sprint 02: traza GPS en vivo + pedidos/visitas en móvil
 - Aplicar `supabase_staff_roles.sql` en el proyecto Supabase
 - Seguir extrayendo UI de `products.tsx` (Sidebar/ProductCard) y resto de admin monolítico
 - Ampliar E2E con credenciales staff (opcional, secrets)

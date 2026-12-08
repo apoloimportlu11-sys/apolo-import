@@ -1,6 +1,6 @@
 # Cierre RLS de `customers` + permisos vendor (local)
 
-**Estado:** `008` **v4** (pendiente de aplicar). **SQL NO ejecutado** en Supabase.
+**Estado:** `008` **v5** + parche SELECT RETURNING **aplicado y verificado** en vivo (2026-12-08). `008_customers_vendor_rls_verify.sql` OK (ROLLBACK).
 
 ### v4 (+ correcciones finales)
 - `INSERT`/`UPDATE` autenticados solo columnas comerciales.

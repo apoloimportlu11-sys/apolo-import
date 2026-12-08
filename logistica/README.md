@@ -76,6 +76,35 @@ RENIEC_API_URL=https://api.decolecta.com/v1/reniec/dni?numero={dni}
 
 `{dni}` se reemplaza al consultar. Si el proveedor pide POST, agrega `RENIEC_API_METHOD=POST` y la URL del endpoint. Reinicia `npm run dev` después de guardar la clave.
 
+## Campo — zonas de cobertura (Sprint 01)
+
+1. Ejecutar [`sql/019_coverage_zones.sql`](sql/019_coverage_zones.sql) (dev pausado si deadlock).
+2. Checklist [`sql/019_coverage_zones_checklist.sql`](sql/019_coverage_zones_checklist.sql).
+3. UI: [`/logistica/zonas`](../app/logistica/zonas/page.tsx) — dibujar polígono + asignar vendedor (Z3/Z4).
+4. Mapa vivo: capa «Cobertura» en `/logistica/mapa` (Z5).
+5. GPS cimiento: [`sql/020_gps_pings.sql`](sql/020_gps_pings.sql) + checklist (pendiente aplicar). Emisión: [`docs/GPS-PINGS-EMISION.md`](docs/GPS-PINGS-EMISION.md).
+6. Móvil Z6: mapa muestra cobertura asignada + solo pines de cartera.
+
+`customers.zone` (texto) **no** otorga permisos. Linear: proyecto Sprint 01 Zonas.
+
+## Campo — visitas operativas (Fase F.1)
+
+1. Ejecutar [`sql/018a_visit_ops_schema.sql`](sql/018a_visit_ops_schema.sql).
+2. Ejecutar [`sql/018b_visit_evidences_storage.sql`](sql/018b_visit_evidences_storage.sql).
+3. Checklist [`sql/018_visit_ops_checklist.sql`](sql/018_visit_ops_checklist.sql).
+4. Probar en `/logistica/visitas`: checkout, evidencias, validación.
+
+Ver [`docs/FASE-F.md`](docs/FASE-F.md).
+
+## Campo — equipos (Fase C.1)
+
+1. Ejecutar [`sql/016_staff_teams.sql`](sql/016_staff_teams.sql).
+2. Comprobar con [`sql/016_staff_teams_checklist.sql`](sql/016_staff_teams_checklist.sql).
+3. Abrir `/logistica/equipos`: el admin crea equipos; admin/supervisor agregan miembros.
+4. Fase C.2 (con `npm run dev` pausado): `017a` → `017b` → `017c` → `017d`, luego checklist `017_team_scope_checklist.sql`.
+
+Ver [`docs/FASE-C.md`](docs/FASE-C.md).
+
 ## Campo — rutas comerciales
 
 1. Ejecutar [`sql/011_field_routes.sql`](sql/011_field_routes.sql) en el SQL Editor de Supabase.

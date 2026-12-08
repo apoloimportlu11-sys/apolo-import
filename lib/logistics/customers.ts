@@ -102,6 +102,8 @@
     cancelada: "Cancelada",
   };
 
+  export type VisitValidationStatus = "pendiente" | "aprobada" | "rechazada";
+
   export type SalesVisit = {
     id: string;
     customer_id: string;
@@ -110,8 +112,17 @@
     visited_at: string;
     checkin_lat?: number | null;
     checkin_lng?: number | null;
+    checkout_at?: string | null;
+    checkout_lat?: number | null;
+    checkout_lng?: number | null;
     outcome: VisitOutcome;
     notes?: string | null;
+    validation_status?: VisitValidationStatus | null;
+    validated_by?: string | null;
+    validated_at?: string | null;
+    validation_notes?: string | null;
+    field_route_stop_id?: string | null;
+    evidence_count?: number | null;
     created_at?: string;
     customer?: Pick<CrmCustomer, "id" | "name" | "city" | "phone"> | null;
     seller?: Pick<SellerOption, "id" | "name" | "email"> | null;
@@ -955,7 +966,7 @@
     let q = supabase
       .from("sales_visits")
       .select(
-        "id,customer_id,seller_user_id,location_id,visited_at,checkin_lat,checkin_lng,outcome,notes,created_at"
+        "id,customer_id,seller_user_id,location_id,visited_at,checkin_lat,checkin_lng,checkout_at,checkout_lat,checkout_lng,outcome,notes,validation_status,validated_by,validated_at,validation_notes,field_route_stop_id,evidence_count,created_at"
       )
       .order("visited_at", { ascending: false })
       .limit(options?.limit || 100);
@@ -964,7 +975,22 @@
       q = q.eq("seller_user_id", options.userId);
     }
 
-    const { data, error } = await q;
+    let { data, error } = await q;
+    if (error && /checkout_at|validation_status|evidence_count|field_route_stop/i.test(error.message || "")) {
+      let fallbackQ = supabase
+        .from("sales_visits")
+        .select(
+          "id,customer_id,seller_user_id,location_id,visited_at,checkin_lat,checkin_lng,outcome,notes,created_at"
+        )
+        .order("visited_at", { ascending: false })
+        .limit(options?.limit || 100);
+      if (options?.role === "vendor" && options.userId) {
+        fallbackQ = fallbackQ.eq("seller_user_id", options.userId);
+      }
+      const fallback = await fallbackQ;
+      data = fallback.data;
+      error = fallback.error;
+    }
     if (error) throw error;
     const visits = (data || []) as SalesVisit[];
     if (visits.length === 0) return visits;
