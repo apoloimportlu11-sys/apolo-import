@@ -230,7 +230,7 @@
         retry = retry.eq("workbook_id", options.workbookId);
       }
       const second = await retry;
-      data = second.data;
+      data = second.data as typeof data;
       error = second.error;
     }
     if (error) throw error;
@@ -1003,7 +1003,7 @@
         fallbackQ = fallbackQ.eq("seller_user_id", options.userId);
       }
       const fallback = await fallbackQ;
-      data = fallback.data;
+      data = fallback.data as typeof data;
       error = fallback.error;
     }
     if (error) throw error;

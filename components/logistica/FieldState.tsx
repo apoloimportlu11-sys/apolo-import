@@ -29,11 +29,28 @@ export function FieldEmpty({
   );
 }
 
-export function FieldError({ message }: { message: string }) {
+export function FieldError({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry?: () => void;
+}) {
   return (
     <div className="flex items-start gap-2 rounded-md border border-[var(--logistica-error)]/35 bg-[var(--logistica-error-soft)] px-4 py-3 text-sm text-[var(--logistica-on-error-soft)]">
       <AlertCircle className="mt-0.5 size-4 shrink-0 text-[var(--logistica-error)]" />
-      <span>{message}</span>
+      <div className="min-w-0 flex-1">
+        <span>{message}</span>
+        {onRetry ? (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-2 block text-xs font-semibold underline-offset-2 hover:underline"
+          >
+            Reintentar
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
