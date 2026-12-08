@@ -1,0 +1,12 @@
+---
+description: Identidad Git obligatoria para commits y push
+alwaysApply: true
+---
+
+# Git identity (obligatorio)
+
+- Autor/committer de **todos** los commits: `whoami-next-code` `<whoami-next-code@users.noreply.github.com>`.
+- Nunca usar `luisfer1110` ni otras identidades en este repo.
+- Al hacer commit: si hace falta, forzar con `git -c user.name="whoami-next-code" -c user.email="whoami-next-code@users.noreply.github.com" commit ...` (además del `user.*` local).
+- Push a `origin` (`apoloimportlu11-sys/apolo-import`) solo con credenciales de la cuenta **whoami-next-code** (Git Credential Manager / token de esa cuenta).
+- No reescribir historial ya publicado salvo pedido explícito del usuario.

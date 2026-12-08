@@ -1,5 +1,12 @@
 # Decisions
 
+## [DEC-016] Identidad Git: whoami-next-code
+- **Date**: 2026-12-08
+- **Choice**: Commits y pushes de este repo siempre como `whoami-next-code` (`whoami-next-code@users.noreply.github.com`)
+- **Reason**: Pedido explícito del usuario; no usar `luisfer1110`
+- **Trade-offs**: El push requiere credencial GCM/token de esa cuenta; commits ya publicados con otra identidad no se reescriben solos
+- **Files affected**: `.git/config` (local `user.*`), `.cursor/rules/git-identity.mdc`
+
 ## [DEC-001] Supabase como backend de datos/auth
 - **Date**: 2026 (migración commits `6569cfc`, `0634990`)
 - **Choice**: Postgres/Auth/Storage Supabase; drop MySQL product APIs
