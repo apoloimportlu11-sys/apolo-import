@@ -5,11 +5,18 @@ import L from "leaflet";
 import { MarkerClusterGroup } from "leaflet.markercluster";
 import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster/dist/MarkerCluster.Default.css";
-import type { FieldMapPoint } from "@/lib/logistics/field-read";
+import type {
+  FieldEstablishmentSignal,
+  FieldMapPoint,
+} from "@/lib/logistics/field-read";
 import {
   latLngsFromGeoJson,
   type CoverageZone,
 } from "@/lib/logistics/coverage-zones";
+import type {
+  GpsLastPosition,
+  GpsTrailPoint,
+} from "@/lib/logistics/gps-trail";
 import {
   FIELD_MAP_DEFAULT_CENTER,
   FIELD_MAP_DEFAULT_ZOOM,
@@ -37,12 +44,33 @@ type Props = {
   showVisits?: boolean;
   coverageZones?: CoverageZone[];
   showCoverageZones?: boolean;
+  trailByUser?: Map<string, GpsTrailPoint[]>;
+  lastPositions?: GpsLastPosition[];
+  showTrail?: boolean;
 };
 
-function establishmentIcon(active: boolean, approximate: boolean) {
-  const border = active ? "#C90012" : approximate ? "#0B3A66" : "#171A20";
-  const bg = active ? "#C90012" : approximate ? "#FFD000" : "#fff";
-  const color = active ? "#fff" : "#171A20";
+function establishmentIcon(
+  active: boolean,
+  approximate: boolean,
+  signal: FieldEstablishmentSignal = "normal"
+) {
+  let border = approximate ? "#0B3A66" : "#171A20";
+  let bg = approximate ? "#FFD000" : "#fff";
+  let color = "#171A20";
+  if (signal === "nuevo") {
+    border = "#15803d";
+    bg = "#dcfce7";
+    color = "#14532d";
+  } else if (signal === "venta") {
+    border = "#b45309";
+    bg = "#fef3c7";
+    color = "#78350f";
+  }
+  if (active) {
+    border = "#C90012";
+    bg = "#C90012";
+    color = "#fff";
+  }
   return L.divIcon({
     className: "field-map-marker",
     html: `<span style="
@@ -86,6 +114,23 @@ function draftIcon() {
   });
 }
 
+function sellerLiveIcon() {
+  return L.divIcon({
+    className: "field-map-marker",
+    html: `<span style="
+      display:flex;align-items:center;justify-content:center;
+      width:22px;height:22px;border-radius:9999px;
+      border:3px solid #fff;background:#C90012;color:#fff;
+      box-shadow:0 0 0 4px rgba(201,0,18,.22),0 1px 4px rgba(0,0,0,.3);
+      font:800 10px/1 system-ui,sans-serif;
+    ">●</span>`,
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
+  });
+}
+
+const TRAIL_COLORS = ["#C90012", "#0B3A66", "#B45309", "#166534", "#7C3AED"];
+
 function clusterIcon(count: number) {
   const size = count < 10 ? 36 : count < 50 ? 44 : 52;
   return L.divIcon({
@@ -108,6 +153,9 @@ export default function FieldMapCanvas({
   showVisits = true,
   coverageZones = [],
   showCoverageZones = true,
+  trailByUser = new Map(),
+  lastPositions = [],
+  showTrail = true,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -115,6 +163,7 @@ export default function FieldMapCanvas({
   const visitLayerRef = useRef<L.LayerGroup | null>(null);
   const draftLayerRef = useRef<L.LayerGroup | null>(null);
   const coverageLayerRef = useRef<L.LayerGroup | null>(null);
+  const trailLayerRef = useRef<L.LayerGroup | null>(null);
   const onMapClickRef = useRef(onMapClick);
   const onSelectRef = useRef(onSelect);
   const didFitRef = useRef(false);
@@ -142,6 +191,21 @@ export default function FieldMapCanvas({
         .join("|"),
     [coverageZones]
   );
+  const trailKey = useMemo(() => {
+    const parts: string[] = [];
+    for (const [userId, pts] of trailByUser) {
+      const last = pts[pts.length - 1];
+      parts.push(`${userId}:${pts.length}:${last?.lat}:${last?.lng}`);
+    }
+    return parts.join("|");
+  }, [trailByUser]);
+  const lastPosKey = useMemo(
+    () =>
+      lastPositions
+        .map((p) => `${p.userId}:${p.lat}:${p.lng}:${p.recordedAt}`)
+        .join("|"),
+    [lastPositions]
+  );
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -168,12 +232,14 @@ export default function FieldMapCanvas({
       iconCreateFunction: (cluster) => clusterIcon(cluster.getChildCount()),
     });
     const coverageLayer = L.layerGroup();
+    const trailLayer = L.layerGroup();
     const visitLayer = L.layerGroup();
     const draftLayer = L.layerGroup();
 
     // leaflet.markercluster@2 tipa FeatureGroup al estilo Leaflet 2; con @types/leaflet (1.9)
     // MarkerClusterGroup no se ve como Layer — el runtime sí lo es.
     map.addLayer(coverageLayer);
+    map.addLayer(trailLayer);
     map.addLayer(establishmentCluster as unknown as L.Layer);
     map.addLayer(visitLayer);
     map.addLayer(draftLayer);
@@ -183,6 +249,7 @@ export default function FieldMapCanvas({
     visitLayerRef.current = visitLayer;
     draftLayerRef.current = draftLayer;
     coverageLayerRef.current = coverageLayer;
+    trailLayerRef.current = trailLayer;
 
     map.on("click", (event: L.LeafletMouseEvent) => {
       onMapClickRef.current?.(event.latlng.lat, event.latlng.lng);
@@ -201,6 +268,7 @@ export default function FieldMapCanvas({
       visitLayerRef.current = null;
       draftLayerRef.current = null;
       coverageLayerRef.current = null;
+      trailLayerRef.current = null;
       didFitRef.current = false;
     };
   }, []);
@@ -217,12 +285,14 @@ export default function FieldMapCanvas({
     const visitLayer = visitLayerRef.current;
     const draftLayer = draftLayerRef.current;
     const coverageLayer = coverageLayerRef.current;
+    const trailLayer = trailLayerRef.current;
     if (
       !map ||
       !establishmentCluster ||
       !visitLayer ||
       !draftLayer ||
-      !coverageLayer
+      !coverageLayer ||
+      !trailLayer
     ) {
       return;
     }
@@ -231,6 +301,37 @@ export default function FieldMapCanvas({
     visitLayer.clearLayers();
     draftLayer.clearLayers();
     coverageLayer.clearLayers();
+    trailLayer.clearLayers();
+
+    if (showTrail) {
+      let colorIdx = 0;
+      for (const [userId, pts] of trailByUser) {
+        if (pts.length < 2) continue;
+        const color = TRAIL_COLORS[colorIdx % TRAIL_COLORS.length];
+        colorIdx += 1;
+        const line = L.polyline(
+          pts.map((p) => [p.lat, p.lng] as L.LatLngExpression),
+          { color, weight: 4, opacity: 0.85, lineJoin: "round" }
+        );
+        line.bindTooltip(`Traza · ${pts.length} pts`, { sticky: true });
+        trailLayer.addLayer(line);
+        void userId;
+      }
+      for (const pos of lastPositions) {
+        const marker = L.marker([pos.lat, pos.lng], {
+          icon: sellerLiveIcon(),
+          zIndexOffset: 600,
+          title: pos.userName || "Vendedor",
+        });
+        marker.bindTooltip(
+          `En vivo · ${pos.userName || "Vendedor"} · ${new Date(
+            pos.recordedAt
+          ).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}`,
+          { direction: "top", offset: [0, -10] }
+        );
+        trailLayer.addLayer(marker);
+      }
+    }
 
     if (showCoverageZones) {
       for (const zone of coverageZones) {
@@ -258,14 +359,24 @@ export default function FieldMapCanvas({
         const marker = L.marker([point.lat, point.lng], {
           icon: establishmentIcon(
             active,
-            isApproximatePrecision(point.geoPrecision)
+            isApproximatePrecision(point.geoPrecision),
+            point.signal || "normal"
           ),
           title: point.customerName,
         });
-        marker.bindTooltip(point.customerName, {
-          direction: "top",
-          offset: [0, -10],
-        });
+        {
+          const signal = point.signal || "normal";
+          const signalHint =
+            signal === "venta"
+              ? " · Pedido reciente"
+              : signal === "nuevo"
+                ? " · Alta nueva"
+                : "";
+          marker.bindTooltip(`${point.customerName}${signalHint}`, {
+            direction: "top",
+            offset: [0, -10],
+          });
+        }
         marker.on("click", (event) => {
           L.DomEvent.stopPropagation(event);
           onSelectRef.current?.(point.locationId);
@@ -313,16 +424,28 @@ export default function FieldMapCanvas({
     coverageZones,
     coverageKey,
     showCoverageZones,
+    trailByUser,
+    trailKey,
+    lastPositions,
+    lastPosKey,
+    showTrail,
   ]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    // Solo locales visibles definen el encuadre (no un check-in lejano).
-    const coords: L.LatLngExpression[] = showEstablishments
-      ? points.map((p) => [p.lat, p.lng] as L.LatLngExpression)
-      : [];
+    // Locales + traza/posición viva (check-ins lejanos no expanden el encuadre).
+    const coords: L.LatLngExpression[] = [];
+    if (showEstablishments) {
+      for (const p of points) coords.push([p.lat, p.lng]);
+    }
+    if (showTrail) {
+      for (const trail of trailByUser.values()) {
+        for (const pt of trail) coords.push([pt.lat, pt.lng]);
+      }
+      for (const pos of lastPositions) coords.push([pos.lat, pos.lng]);
+    }
     if (draftPin) coords.push([draftPin.lat, draftPin.lng]);
 
     if (coords.length === 0) {
@@ -342,7 +465,17 @@ export default function FieldMapCanvas({
       maxZoom: 14,
     });
     didFitRef.current = true;
-  }, [pointsKey, draftPin, points, showEstablishments]);
+  }, [
+    pointsKey,
+    draftPin,
+    points,
+    showEstablishments,
+    showTrail,
+    trailKey,
+    lastPosKey,
+    trailByUser,
+    lastPositions,
+  ]);
 
   return (
     <div

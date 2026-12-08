@@ -12,6 +12,7 @@ import {
 import type { FieldMapPoint, SalesVisit } from "@/lib/logistics/field-read";
 import { VISIT_OUTCOME_LABELS } from "@/lib/logistics/field-read";
 import { geoPrecisionLabel } from "@/lib/logistics/map-geo";
+import EstablishmentSignalBadge from "@/components/logistica/EstablishmentSignalBadge";
 
 function formatWhen(iso: string) {
   try {
@@ -41,10 +42,44 @@ export default function FieldMapPointSheet({
 }) {
   return (
     <div className={compact ? "space-y-2" : "space-y-3"}>
+      {(point.photoUrl || point.referencePhotoUrl) && !compact ? (
+        <div className="grid grid-cols-2 gap-2">
+          {point.photoUrl ? (
+            <figure className="overflow-hidden rounded-md border border-[var(--logistica-line)]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={point.photoUrl}
+                alt={`Fachada ${point.customerName}`}
+                className="aspect-[4/3] w-full object-cover"
+              />
+              <figcaption className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--logistica-muted)]">
+                Fachada
+              </figcaption>
+            </figure>
+          ) : null}
+          {point.referencePhotoUrl ? (
+            <figure className="overflow-hidden rounded-md border border-[var(--logistica-line)]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={point.referencePhotoUrl}
+                alt={`Referencia ${point.customerName}`}
+                className="aspect-[4/3] w-full object-cover"
+              />
+              <figcaption className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--logistica-muted)]">
+                Referencia
+              </figcaption>
+            </figure>
+          ) : null}
+        </div>
+      ) : null}
+
       <div>
-        <p className="font-heading text-base font-semibold">
-          {point.customerName}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-heading text-base font-semibold">
+            {point.customerName}
+          </p>
+          <EstablishmentSignalBadge signal={point.signal} />
+        </div>
         <p className="text-sm text-[var(--logistica-muted)]">
           {[point.address, point.zone, point.city]
             .filter(Boolean)

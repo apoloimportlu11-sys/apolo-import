@@ -86,12 +86,17 @@ export function CustomersPage() {
             </p>
             <h1 className="ap-title">Clientes</h1>
             <p className="ap-sub">
-              Solo establecimientos asignados. La cobertura del mapa no agrega locales.
+              Asignados + los que registres en calle. La zona de cobertura no agrega locales sola.
             </p>
           </div>
-          <Link className="ap-iconbtn red" to="/mapa" aria-label="Ver en el mapa">
-            <Icon name="map" className="od-icon i-20" />
-          </Link>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Link className="ap-iconbtn red" to="/clientes/nuevo" aria-label="Nuevo establecimiento">
+              <Icon name="plus" className="od-icon i-20" />
+            </Link>
+            <Link className="ap-iconbtn" to="/mapa" aria-label="Ver en el mapa">
+              <Icon name="map" className="od-icon i-20" />
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -115,8 +120,15 @@ export function CustomersPage() {
           title={customers.length === 0 ? 'Sin cartera' : 'Sin resultados'}
           body={
             customers.length === 0
-              ? 'Cuando un admin te asigne clientes, aparecerán aquí.'
+              ? 'Aún no tienes locales asignados. Puedes registrar uno nuevo en calle (con fotos y GPS).'
               : 'Prueba con otro nombre o quita los filtros.'
+          }
+          action={
+            customers.length === 0 ? (
+              <Link className="ap-btn ap-btn-primary" to="/clientes/nuevo">
+                Nuevo establecimiento
+              </Link>
+            ) : undefined
           }
         />
       ) : (

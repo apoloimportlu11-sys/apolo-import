@@ -17,6 +17,15 @@ export type SellerOrder = {
   createdAt: string
 }
 
+export type SellerOrderLineInput = {
+  productId: string
+  productName: string
+  brand: string
+  presentationId: string
+  presentationLabel: string
+  quantity: number
+}
+
 const STATUS_LABEL: Record<string, string> = {
   borrador: 'Borrador',
   confirmado: 'Confirmado',
@@ -103,6 +112,23 @@ export async function fetchCatalog(supabase: SupabaseClient): Promise<CatalogPro
   }))
 }
 
+/** Marcador para que `/logistica` filtre pedidos de la app de campo. */
+export const FIELD_ORDER_MARKER = '[movil_campo]'
+
+async function resolveDefaultWarehouseId(supabase: SupabaseClient) {
+  const { data, error } = await supabase
+    .from('warehouses')
+    .select('id,is_default,is_active')
+    .order('is_default', { ascending: false })
+    .limit(20)
+  if (error || !data?.length) return null
+  const preferred =
+    data.find((row) => row.is_default && row.is_active !== false) ||
+    data.find((row) => row.is_active !== false) ||
+    data[0]
+  return preferred?.id ? String(preferred.id) : null
+}
+
 export async function createSellerOrder(
   supabase: SupabaseClient,
   input: {
@@ -112,43 +138,66 @@ export async function createSellerOrder(
     phone: string
     city: string
     notes: string
-    productId: string
-    productName: string
-    brand: string
-    presentationId: string
-    presentationLabel: string
-    quantity: number
+    lines: SellerOrderLineInput[]
   },
 ) {
-  const quantity = Math.max(1, Math.floor(input.quantity))
+  if (!input.customerId) throw new Error('Elige un establecimiento de tu cartera.')
+  if (!input.lines.length) throw new Error('Agrega al menos un producto al pedido.')
+
+  const normalized = input.lines.map((line, index) => {
+    const quantity = Math.max(1, Math.floor(Number(line.quantity) || 1))
+    if (!line.productId) throw new Error(`Línea ${index + 1}: falta el producto.`)
+    return { ...line, quantity }
+  })
+
+  const totalUnits = normalized.reduce((sum, line) => sum + line.quantity, 0)
+  const lineNotes = normalized.map((line) => {
+    const productLabel = [line.brand, line.productName].filter(Boolean).join(' ')
+    const pack = line.presentationLabel ? ` · ${line.presentationLabel}` : ''
+    return `${line.quantity}× ${productLabel}${pack}`
+  })
+  const userNotes = input.notes.trim()
+  const notes = [FIELD_ORDER_MARKER, ...lineNotes, userNotes || null].filter(Boolean).join(' · ')
+
+  const warehouseId = await resolveDefaultWarehouseId(supabase)
+
   const { data: order, error } = await supabase
     .from('orders')
     .insert({
       code: orderCode(),
       customer_id: input.customerId,
       seller_user_id: input.sellerId,
+      warehouse_id: warehouseId,
       status: 'confirmado',
       client_name: input.clientName,
       phone: input.phone || null,
       city: input.city || null,
-      notes: input.notes || null,
-      total_units: quantity,
+      notes,
+      total_units: totalUnits,
       updated_at: new Date().toISOString(),
     })
     .select('id,code')
     .single()
-  if (error) throw error
+  if (error) {
+    const detail = error.message || ''
+    if (/seller_can_access_customer|42501|policy|row-level/i.test(detail)) {
+      throw new Error('Ese local no está en tu cartera. No se puede registrar el pedido.')
+    }
+    throw error
+  }
 
-  const { error: lineError } = await supabase.from('order_lines').insert({
-    order_id: order.id,
-    product_id: input.productId,
-    presentation_id: input.presentationId || null,
-    product_name: input.productName,
-    brand: input.brand || null,
-    presentation_label: input.presentationLabel || null,
-    quantity,
-    sort_order: 0,
-  })
+  const { error: lineError } = await supabase.from('order_lines').insert(
+    normalized.map((line, index) => ({
+      order_id: order.id,
+      product_id: line.productId,
+      presentation_id: line.presentationId || null,
+      product_name: line.productName,
+      brand: line.brand || null,
+      presentation_label: line.presentationLabel || null,
+      quantity: line.quantity,
+      sort_order: index,
+    })),
+  )
   if (lineError) throw lineError
 
   const history = await supabase.from('order_status_history').insert({
@@ -156,7 +205,7 @@ export async function createSellerOrder(
     from_status: null,
     to_status: 'confirmado',
     changed_by: input.sellerId,
-    note: 'Pedido registrado en la app',
+    note: 'Pedido registrado en la app · aviso logística',
   })
   if (history.error && !/permission|policy|row-level/i.test(history.error.message)) {
     throw history.error

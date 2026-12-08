@@ -13,13 +13,16 @@ import { fetchFieldEstablishments, isLogisticsSchemaMissing } from "@/lib/logist
 import {
   FIELD_ROUTE_STATUS_LABEL,
   FIELD_STOP_STATUS_LABEL,
-  createFieldRoute,
   fetchFieldRoutes,
   updateFieldRouteStatus,
   type FieldRoute,
   type FieldRouteStatus,
 } from "@/lib/logistics/field-routes";
-import { assignZoneCoverage, groupCustomersByZone } from "@/lib/logistics/zone-coverage";
+import {
+  assignSelectedCoverage,
+  groupCustomersByZone,
+  type ZoneBucket,
+} from "@/lib/logistics/zone-coverage";
 
 function todayInput() {
   const now = new Date();
@@ -59,8 +62,12 @@ function LogisticaRutasContent() {
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [coverSeller, setCoverSeller] = useState(presetSeller);
-  const [coveringKey, setCoveringKey] = useState<string | null>(null);
-  const [coverProgress, setCoverProgress] = useState<{ done: number; total: number } | null>(null);
+  const [activeZone, setActiveZone] = useState<ZoneBucket | null>(null);
+  const [covering, setCovering] = useState(false);
+  const [coverProgress, setCoverProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
 
   const load = useCallback(async () => {
     if (roleLoading) return;
@@ -100,49 +107,64 @@ function LogisticaRutasContent() {
 
   const zones = useMemo(() => groupCustomersByZone(customers), [customers]);
 
-  async function coverZone(zone: (typeof zones)[number]) {
-    if (!canAssign || !userId || !coverSeller || coveringKey) return;
-    setCoveringKey(zone.key);
-    setCoverProgress({ done: 0, total: zone.count });
+  async function assignFromZone(customerIds: string[]) {
+    if (!canAssign || !userId || !coverSeller || !activeZone || covering) return;
+    setCovering(true);
+    setCoverProgress({ done: 0, total: customerIds.length });
     try {
-      const result = await assignZoneCoverage(supabase, {
+      const result = await assignSelectedCoverage(supabase, {
         sellerUserId: coverSeller,
-        zone,
+        zoneLabel: activeZone.label,
+        customerIds,
         customers,
         routeDate: date,
         createdBy: userId,
         role: role || "admin",
         existingRoutes: routes,
+        addToPortfolio: true,
         onProgress: (done, total) => setCoverProgress({ done, total }),
       });
-      const sellerName = sellers.find((seller) => seller.id === coverSeller)?.name || "el vendedor";
+      const sellerName =
+        sellers.find((seller) => seller.id === coverSeller)?.name ||
+        "el vendedor";
       toast.success(
         result.failed
-          ? `${zone.label}: ${result.assigned} de ${result.total} clientes en la cartera de ${sellerName}.`
-          : `${zone.label} quedó en la cartera de ${sellerName}. Ruta ${result.code} con ${result.total} paradas.`
+          ? `${activeZone.label}: ${result.assigned} de ${result.total} en cartera de ${sellerName}. Ruta ${result.code}.`
+          : `${result.total} locales de ${activeZone.label} → ${sellerName}. Ruta ${result.code}.`
       );
+      setActiveZone(null);
       await load();
     } catch (caught) {
       const err = caught as { message?: string };
-      toast.error(err.message || "No se pudo cubrir la zona.");
+      toast.error(err.message || "No se pudo asignar la selección.");
     } finally {
-      setCoveringKey(null);
+      setCovering(false);
       setCoverProgress(null);
     }
   }
 
-  async function handleCreate(values: { sellerUserId: string; notes: string; customerIds: string[] }) {
+  async function handleCreate(values: {
+    sellerUserId: string;
+    notes: string;
+    customerIds: string[];
+  }) {
     if (!canAssign || !userId) return;
     setSaving(true);
     try {
-      const created = await createFieldRoute(supabase, {
-        routeDate: date,
+      const result = await assignSelectedCoverage(supabase, {
         sellerUserId: values.sellerUserId,
-        notes: values.notes.trim() || null,
+        zoneLabel: values.notes.trim() || "ruta manual",
         customerIds: values.customerIds,
+        customers,
+        routeDate: date,
         createdBy: userId,
+        role: role || "admin",
+        existingRoutes: routes,
+        addToPortfolio: true,
       });
-      toast.success(`Ruta ${created.code} designada`);
+      toast.success(
+        `Ruta ${result.code}: ${result.total} paradas en cartera del vendedor`
+      );
       setFormOpen(false);
       await load();
     } catch (caught) {
@@ -180,7 +202,8 @@ function LogisticaRutasContent() {
           <div>
             <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">Rutas comerciales</h1>
             <p className="mt-1 max-w-2xl text-sm text-[var(--logistica-muted)]">
-              Cubre una zona y el vendedor recibe esos clientes en su cartera, con la ruta del día.
+              Elige una zona, selecciona solo los locales que visitará y define el
+              orden. El vendedor no recibe toda la zona automáticamente.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -219,9 +242,12 @@ function LogisticaRutasContent() {
         <section className="space-y-4 rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="font-heading text-xl font-semibold">Cubrir una zona</h2>
+              <h2 className="font-heading text-xl font-semibold">
+                Armar ruta por zona
+              </h2>
               <p className="mt-1 max-w-xl text-sm text-[var(--logistica-muted)]">
-                Tambo, Chilca o cualquier zona: todos sus clientes pasan a la cartera del vendedor y salen en la ruta de {formatDate(date)}.
+                Entra a Tambo, Chilca, etc., marca solo los puestos del día y
+                ordena las paradas. Zona ≠ cartera completa.
               </p>
             </div>
             <label className="text-sm text-[var(--logistica-muted)]">
@@ -233,7 +259,10 @@ function LogisticaRutasContent() {
               >
                 <option value="">Elegir</option>
                 {sellers
-                  .filter((seller) => seller.role === "vendor" || seller.role === "supervisor")
+                  .filter(
+                    (seller) =>
+                      seller.role === "vendor" || seller.role === "supervisor"
+                  )
                   .map((seller) => (
                     <option key={seller.id} value={seller.id}>
                       {seller.name}
@@ -244,28 +273,52 @@ function LogisticaRutasContent() {
           </div>
           {coverProgress ? (
             <p className="text-sm text-[var(--logistica-ink)]">
-              Asignando cartera: {coverProgress.done} de {coverProgress.total}
+              Asignando selección: {coverProgress.done} de {coverProgress.total}
             </p>
           ) : null}
-          {zones.length === 0 ? (
-            <p className="text-sm text-[var(--logistica-muted)]">No hay zonas cargadas en los establecimientos.</p>
+          {activeZone ? (
+            <ZoneAssignPanel
+              zone={activeZone}
+              customers={customers.filter((c) =>
+                activeZone.customerIds.includes(c.id)
+              )}
+              sellerName={
+                sellers.find((s) => s.id === coverSeller)?.name || "vendedor"
+              }
+              sellerReady={Boolean(coverSeller)}
+              saving={covering}
+              dateLabel={formatDate(date)}
+              onBack={() => setActiveZone(null)}
+              onSubmit={(ids) => void assignFromZone(ids)}
+            />
+          ) : zones.length === 0 ? (
+            <p className="text-sm text-[var(--logistica-muted)]">
+              No hay zonas cargadas en los establecimientos.
+            </p>
           ) : (
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {zones.map((zone) => (
-                <li key={zone.key} className="flex items-center justify-between gap-3 rounded-md border border-[var(--logistica-line)] px-3 py-3">
+                <li
+                  key={zone.key}
+                  className="flex items-center justify-between gap-3 rounded-md border border-[var(--logistica-line)] px-3 py-3"
+                >
                   <div>
-                    <p className="font-semibold text-[var(--logistica-ink)]">{zone.label}</p>
+                    <p className="font-semibold text-[var(--logistica-ink)]">
+                      {zone.label}
+                    </p>
                     <p className="text-sm text-[var(--logistica-muted)]">
-                      {zone.count} {zone.count === 1 ? "cliente" : "clientes"}
+                      {zone.count}{" "}
+                      {zone.count === 1 ? "cliente" : "clientes"} · elige
+                      cuáles
                     </p>
                   </div>
                   <button
                     type="button"
-                    disabled={!coverSeller || Boolean(coveringKey)}
-                    onClick={() => void coverZone(zone)}
+                    disabled={!coverSeller || covering}
+                    onClick={() => setActiveZone(zone)}
                     className="h-9 shrink-0 rounded-full bg-[var(--logistica-cta)] px-3 text-xs font-semibold text-[var(--logistica-on-cta)] disabled:opacity-50"
                   >
-                    {coveringKey === zone.key ? "Asignando" : "Cubrir"}
+                    Elegir locales
                   </button>
                 </li>
               ))}
@@ -371,6 +424,230 @@ export default function LogisticaRutasPage() {
     <Suspense fallback={<FieldLoading label="Consultando rutas…" />}>
       <LogisticaRutasContent />
     </Suspense>
+  );
+}
+
+function ZoneAssignPanel({
+  zone,
+  customers,
+  sellerName,
+  sellerReady,
+  saving,
+  dateLabel,
+  onBack,
+  onSubmit,
+}: {
+  zone: ZoneBucket;
+  customers: CrmCustomer[];
+  sellerName: string;
+  sellerReady: boolean;
+  saving: boolean;
+  dateLabel: string;
+  onBack: () => void;
+  onSubmit: (customerIds: string[]) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [order, setOrder] = useState<CrmCustomer[]>([]);
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return customers;
+    return customers.filter((customer) =>
+      [customer.name, customer.address, customer.contact_name, customer.zone]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(needle)
+    );
+  }, [customers, query]);
+
+  function toggle(customer: CrmCustomer) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(customer.id)) next.delete(customer.id);
+      else next.add(customer.id);
+      return next;
+    });
+    setOrder((prev) => {
+      if (prev.some((c) => c.id === customer.id)) {
+        return prev.filter((c) => c.id !== customer.id);
+      }
+      return [...prev, customer];
+    });
+  }
+
+  function selectAllVisible() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const c of visible) next.add(c.id);
+      return next;
+    });
+    setOrder((prev) => {
+      const have = new Set(prev.map((c) => c.id));
+      const add = visible.filter((c) => !have.has(c.id));
+      return [...prev, ...add];
+    });
+  }
+
+  function clearSelection() {
+    setSelected(new Set());
+    setOrder([]);
+  }
+
+  function move(index: number, direction: -1 | 1) {
+    const next = index + direction;
+    if (next < 0 || next >= order.length) return;
+    const copy = order.slice();
+    const [item] = copy.splice(index, 1);
+    copy.splice(next, 0, item);
+    setOrder(copy);
+  }
+
+  return (
+    <div className="space-y-3 rounded-md border border-[var(--logistica-accent)]/40 bg-[var(--logistica-subtle)]/40 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <button
+            type="button"
+            onClick={onBack}
+            className="text-xs font-semibold text-[var(--logistica-accent)]"
+          >
+            ← Volver a zonas
+          </button>
+          <h3 className="mt-1 font-heading text-lg font-semibold text-[var(--logistica-ink)]">
+            {zone.label}
+          </h3>
+          <p className="mt-1 text-sm text-[var(--logistica-muted)]">
+            {zone.count} en la zona · marca solo los que irá{" "}
+            <strong className="font-semibold text-[var(--logistica-ink)]">
+              {sellerName}
+            </strong>{" "}
+            el {dateLabel}. No se asigna la zona entera.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={selectAllVisible}
+            className="h-8 rounded-full border border-[var(--logistica-line)] px-3 text-xs font-medium"
+          >
+            Marcar visibles
+          </button>
+          <button
+            type="button"
+            onClick={clearSelection}
+            className="h-8 rounded-full border border-[var(--logistica-line)] px-3 text-xs font-medium"
+          >
+            Limpiar
+          </button>
+        </div>
+      </div>
+
+      <label className="block text-xs text-[var(--logistica-muted)]">
+        Buscar en {zone.label}
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Nombre o dirección"
+          className={`${fieldClass} mt-1`}
+        />
+      </label>
+
+      <ul className="max-h-56 overflow-y-auto rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)]">
+        {visible.length === 0 ? (
+          <li className="px-3 py-4 text-sm text-[var(--logistica-muted)]">
+            Sin coincidencias.
+          </li>
+        ) : (
+          visible.map((customer) => {
+            const on = selected.has(customer.id);
+            return (
+              <li key={customer.id} className="border-b border-[var(--logistica-line)] last:border-0">
+                <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-[var(--logistica-subtle)]">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() => toggle(customer)}
+                    className="mt-1 accent-[var(--logistica-cta)]"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-[var(--logistica-ink)]">
+                      {customer.name}
+                    </span>
+                    <span className="block truncate text-xs text-[var(--logistica-muted)]">
+                      {[customer.address, customer.contact_name]
+                        .filter(Boolean)
+                        .join(" · ") || "Sin dirección"}
+                    </span>
+                  </span>
+                </label>
+              </li>
+            );
+          })
+        )}
+      </ul>
+
+      {order.length > 0 ? (
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--logistica-muted)]">
+            Orden de visita · {order.length}
+          </p>
+          <ol className="space-y-1">
+            {order.map((customer, index) => (
+              <li
+                key={customer.id}
+                className="flex items-center gap-2 rounded-md bg-[var(--logistica-surface)] px-2 py-1.5 text-sm"
+              >
+                <span className="w-5 tabular-nums text-[var(--logistica-faint)]">
+                  {index + 1}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{customer.name}</span>
+                <button
+                  type="button"
+                  onClick={() => move(index, -1)}
+                  aria-label="Subir"
+                  className="p-1 text-[var(--logistica-muted)]"
+                >
+                  <ArrowUp className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => move(index, 1)}
+                  aria-label="Bajar"
+                  className="p-1 text-[var(--logistica-muted)]"
+                >
+                  <ArrowDown className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggle(customer)}
+                  aria-label="Quitar"
+                  className="p-1 text-[var(--logistica-muted)]"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : (
+        <p className="text-xs text-[var(--logistica-faint)]">
+          Ningún local marcado todavía.
+        </p>
+      )}
+
+      <button
+        type="button"
+        disabled={saving || !sellerReady || order.length === 0}
+        onClick={() => onSubmit(order.map((c) => c.id))}
+        className="inline-flex h-10 items-center rounded-md bg-[var(--logistica-cta)] px-4 text-sm font-semibold text-[var(--logistica-on-cta)] disabled:opacity-40"
+      >
+        {saving
+          ? "Asignando…"
+          : `Asignar ${order.length || ""} parada${order.length === 1 ? "" : "s"} a ${sellerName}`}
+      </button>
+    </div>
   );
 }
 

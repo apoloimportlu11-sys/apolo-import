@@ -47,16 +47,20 @@
 |---|---|---|
 | **G1** | Móvil emite pings en jornada | foreground + opt-in |
 | **G2** | Mapa logística: polilínea + posición actual | no solo pins de visita |
-| **G3** | “Ver seguimiento” = misma capa del mapa vivo | no pantalla aparte vacía |
-| **M1** | Pedidos desde móvil (persistencia `orders`) | solo cliente asignado |
-| **M2** | Sync visitas F.1 en móvil | checkout/evidencias |
+| **G3** | “Ver seguimiento” = misma capa del mapa vivo | done: `/mapa?vendedor=` + panel señal + fit traza |
+| **M1** | Pedidos desde móvil (persistencia `orders`) | ver orden activo en `SPRINT-02-MOVIL-CAMPO.md` |
+| **M2** | Sync visitas F.1 en móvil | después del bloque móvil 1–3 |
+
+### Plan móvil activo (2026-12-08)
+
+Ver **[SPRINT-02-MOVIL-CAMPO.md](./SPRINT-02-MOVIL-CAMPO.md)** — orden: (1) alta + fotos **hecho** → (2) pedido + aviso → (3) cartera de zona.
 
 ### P2 — Después
 
 | ID | Historia |
 |---|---|
 | **L1** | Reorientar `/logistica` a solo monitoreo (quitar/ocultar operación de calle) |
-| **M3** | Alta de establecimiento desde móvil (RPC ya existe parcialmente) |
+| **M3** | Alta de establecimiento desde móvil | **Adelantada** al paso 1 del plan móvil activo |
 | **R1** | Reparto / repartidores | **Fuera de alcance** hasta OK explícito |
 
 ---
@@ -143,9 +147,8 @@ Una historia está **Done** cuando:
 ## 9. Board rápido (estado inicial)
 
 ```text
-BACKLOG (P1+)     |  SPRINT 01 (P0) |  DONE
-M1 M2 G1 G2 G3 L1 |  (demo DoD)     |  A, C, F.1, Z1–Z6, G0
-R1 (reparto)      |                 |
+ACTIVO MÓVIL      |  DESPUÉS        |  DONE
+3 Cartera zona    |  M2 L1 R1       |  A, C, F.1, Z1–Z6, G0–G3, M3, M1
 ```
 
 ---

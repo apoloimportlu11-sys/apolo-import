@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth.tsx'
+import { useGps } from '../../hooks/useGps.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
+import { useTracking } from '../../hooks/useTracking.tsx'
 import { initials } from '../../components/ui/initials.ts'
 import { Icon } from '../../components/ui/Icon.tsx'
 import { fetchTodayRoute, type TodayRoute } from '../../services/fieldRoute.ts'
@@ -33,6 +35,8 @@ const STOP_LABEL: Record<string, string> = {
 export function DashboardPage() {
   const { profile } = useAuth()
   const { customers } = usePortfolio()
+  const gps = useGps()
+  const tracking = useTracking()
   const first = profile?.name?.trim().split(/\s+/)[0] || 'Vendedor'
   const count = customers.length
   const [coverageLabel, setCoverageLabel] = useState<string | null>(null)
@@ -89,6 +93,36 @@ export function DashboardPage() {
           </Link>
         </div>
       </header>
+
+      <div className="ap-card ap-pad" style={{ marginBottom: 12 }}>
+        <div className="ap-head-row" style={{ alignItems: 'center' }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <p className="ap-eyebrow">Seguimiento en jornada</p>
+            <p className="ap-list-title" style={{ marginTop: 2 }}>
+              Compartir ubicación
+            </p>
+            <p className="ap-list-sub">
+              {tracking.enabled
+                ? gps.status === 'on'
+                  ? `Activo · ${tracking.sentCount} punto${tracking.sentCount === 1 ? '' : 's'} enviados`
+                  : `Activo · ${gps.label}`
+                : 'Apagado. La logística no ve tu recorrido hasta que lo actives.'}
+            </p>
+            {tracking.lastError ? (
+              <p className="ap-error is-visible" style={{ marginTop: 6 }}>
+                {tracking.lastError}
+              </p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className={`ap-btn ${tracking.enabled ? 'ap-btn-primary' : 'ap-btn-secondary'} ap-btn-sm`}
+            onClick={() => tracking.setEnabled(!tracking.enabled)}
+          >
+            {tracking.enabled ? 'Detener' : 'Activar'}
+          </button>
+        </div>
+      </div>
 
       <div className="ap-hero">
         <div className="ap-hero-copy">
@@ -156,6 +190,12 @@ export function DashboardPage() {
         <p className="ap-sec-title">Accesos rápidos</p>
       </div>
       <div className="ap-quick">
+        <Link to="/clientes/nuevo">
+          <span className="ap-qicon">
+            <Icon name="plus" className="od-icon i-18" />
+          </span>
+          Nuevo local
+        </Link>
         <Link to={stops[0] ? `/clientes/${stops[0].customerId}` : '/clientes'}>
           <span className="ap-qicon">
             <Icon name="clipboard" className="od-icon i-18" />
@@ -173,12 +213,6 @@ export function DashboardPage() {
             <Icon name="map" className="od-icon i-18" />
           </span>
           Ver mapa
-        </Link>
-        <Link to="/historial">
-          <span className="ap-qicon dark">
-            <Icon name="clock" className="od-icon i-18" />
-          </span>
-          Actividad
         </Link>
       </div>
 

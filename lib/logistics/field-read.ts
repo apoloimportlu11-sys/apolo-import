@@ -5,6 +5,7 @@ import {
   fetchCrmCustomers,
   fetchSalesVisits,
   mapsUrl,
+  sheetExtraToStringMap,
   type CrmCustomer,
   type CustomerLocation,
   type SalesVisit,
@@ -26,6 +27,9 @@ export type FieldReadScope = {
   userId?: string | null;
 };
 
+/** Señal visual en mapa / listados: alta reciente, venta, o normal. */
+export type FieldEstablishmentSignal = "nuevo" | "venta" | "normal";
+
 export type FieldMapPoint = {
   locationId: string;
   customerId: string;
@@ -39,6 +43,10 @@ export type FieldMapPoint = {
   isPrimary: boolean;
   mapsUrl: string;
   geoPrecision: GeoPrecision;
+  photoUrl?: string | null;
+  referencePhotoUrl?: string | null;
+  signal: FieldEstablishmentSignal;
+  createdAt?: string | null;
 };
 
 export type SellerRankRow = {
@@ -102,6 +110,68 @@ function daysAgoIso(days: number) {
   return d.toISOString();
 }
 
+function msDaysAgo(days: number) {
+  return Date.now() - days * 86_400_000;
+}
+
+export function customerReferencePhotoUrl(
+  customer: Pick<CrmCustomer, "sheet_extra"> | null | undefined
+): string | null {
+  const extra = sheetExtraToStringMap(customer?.sheet_extra || null);
+  return extra.photo_referencia?.trim() || null;
+}
+
+export function resolveEstablishmentSignal(
+  customer: Pick<CrmCustomer, "id" | "created_at" | "sheet_extra">,
+  recentOrderCustomerIds: Set<string>
+): FieldEstablishmentSignal {
+  if (recentOrderCustomerIds.has(customer.id)) return "venta";
+  const createdMs = customer.created_at
+    ? new Date(customer.created_at).getTime()
+    : 0;
+  if (!Number.isFinite(createdMs) || createdMs <= 0) return "normal";
+  const extra = sheetExtraToStringMap(customer.sheet_extra || null);
+  const fromMobile = extra.alta_origen === "movil_campo";
+  // Alta de calle (móvil): ventana 14 días. Resto: solo 48 h (evita pintar toda la cartera importada).
+  if (fromMobile && createdMs >= msDaysAgo(14)) return "nuevo";
+  if (!fromMobile && createdMs >= msDaysAgo(2)) return "nuevo";
+  return "normal";
+}
+
+export function fieldSignalLabel(signal: FieldEstablishmentSignal) {
+  if (signal === "nuevo") return "Nuevo";
+  if (signal === "venta") return "Venta";
+  return "Cartera";
+}
+
+async function fetchRecentOrderCustomerIds(
+  supabase: SupabaseClient,
+  customerIds: string[],
+  days = 7
+) {
+  const ids = new Set<string>();
+  if (!customerIds.length) return ids;
+  const since = daysAgoIso(days);
+  for (let i = 0; i < customerIds.length; i += 80) {
+    const slice = customerIds.slice(i, i + 80);
+    const { data, error } = await supabase
+      .from("orders")
+      .select("customer_id")
+      .in("customer_id", slice)
+      .gte("created_at", since)
+      .limit(500);
+    if (error) {
+      if (isLogisticsSchemaMissing(error)) return ids;
+      // Sin permiso de pedidos: listado sigue sin señal "venta"
+      break;
+    }
+    for (const row of data || []) {
+      if (row.customer_id) ids.add(String(row.customer_id));
+    }
+  }
+  return ids;
+}
+
 /** Solo SELECT: establecimientos visibles según rol (reutiliza fetchCrmCustomers). */
 export async function fetchFieldEstablishments(
   supabase: SupabaseClient,
@@ -132,7 +202,8 @@ export async function fetchFieldVisits(
 
 function mapPointsFromRows(
   rows: Array<Record<string, unknown>>,
-  establishments: CrmCustomer[]
+  establishments: CrmCustomer[],
+  recentOrderCustomerIds: Set<string> = new Set()
 ): FieldMapPoint[] {
   const allowedIds = new Set(establishments.map((c) => c.id));
   const byId = new Map(establishments.map((c) => [c.id, c]));
@@ -147,6 +218,9 @@ function mapPointsFromRows(
     if (!isValidCoord(lat, lng)) continue;
     const customer = byId.get(customerId);
     const rowCity = (row.city as string | null) ?? null;
+    const signal = customer
+      ? resolveEstablishmentSignal(customer, recentOrderCustomerIds)
+      : "normal";
     points.push({
       locationId: String(row.id),
       customerId,
@@ -162,10 +236,20 @@ function mapPointsFromRows(
       geoPrecision: parseGeoPrecisionNote(
         (row.reference_note as string | null) ?? null
       ),
+      photoUrl: customer?.photo_url?.trim() || null,
+      referencePhotoUrl: customerReferencePhotoUrl(customer),
+      signal,
+      createdAt: customer?.created_at ?? null,
     });
   }
 
-  points.sort((a, b) => a.customerName.localeCompare(b.customerName, "es"));
+  points.sort((a, b) => {
+    const rank = (s: FieldEstablishmentSignal) =>
+      s === "venta" ? 0 : s === "nuevo" ? 1 : 2;
+    const dr = rank(a.signal) - rank(b.signal);
+    if (dr !== 0) return dr;
+    return a.customerName.localeCompare(b.customerName, "es");
+  });
   return points;
 }
 
@@ -199,8 +283,14 @@ export async function fetchFieldMapPoints(
   const establishments =
     options?.establishments ??
     (await fetchFieldEstablishments(supabase, scope));
-  const rows = await selectCustomerLocations(supabase, options?.limit ?? 3000);
-  return mapPointsFromRows(rows, establishments);
+  const [rows, recentOrders] = await Promise.all([
+    selectCustomerLocations(supabase, options?.limit ?? 3000),
+    fetchRecentOrderCustomerIds(
+      supabase,
+      establishments.map((row) => row.id)
+    ),
+  ]);
+  return mapPointsFromRows(rows, establishments, recentOrders);
 }
 
 /** Check-ins GPS de visitas (capa auxiliar en el mapa). */
@@ -353,9 +443,12 @@ export type EstablishmentListItem = CrmCustomer & {
   hasGeo: boolean;
   primaryLat?: number | null;
   primaryLng?: number | null;
+  photoUrl?: string | null;
+  referencePhotoUrl?: string | null;
+  signal: FieldEstablishmentSignal;
 };
 
-/** Une establecimientos con un flag de geo a partir de ubicaciones leídas. */
+/** Une establecimientos con geo, fotos y señal (nuevo / venta). */
 export async function fetchFieldEstablishmentsWithGeo(
   supabase: SupabaseClient,
   scope: FieldReadScope,
@@ -376,13 +469,34 @@ export async function fetchFieldEstablishmentsWithGeo(
     }
   }
 
-  return establishments.map((row) => {
+  // Locales sin GPS aún no están en mapPoints: recalcular señal solo para ellos.
+  const needSignal = establishments
+    .filter((row) => !primaryByCustomer.has(row.id))
+    .map((row) => row.id);
+  const recentOrders = needSignal.length
+    ? await fetchRecentOrderCustomerIds(supabase, needSignal)
+    : new Set<string>();
+
+  const rows = establishments.map((row) => {
     const geo = primaryByCustomer.get(row.id);
     return {
       ...row,
       hasGeo: Boolean(geo),
       primaryLat: geo?.lat ?? null,
       primaryLng: geo?.lng ?? null,
+      photoUrl: row.photo_url?.trim() || geo?.photoUrl || null,
+      referencePhotoUrl:
+        customerReferencePhotoUrl(row) || geo?.referencePhotoUrl || null,
+      signal: geo?.signal ?? resolveEstablishmentSignal(row, recentOrders),
     };
   });
+
+  rows.sort((a, b) => {
+    const rank = (s: FieldEstablishmentSignal) =>
+      s === "venta" ? 0 : s === "nuevo" ? 1 : 2;
+    const dr = rank(a.signal) - rank(b.signal);
+    if (dr !== 0) return dr;
+    return a.name.localeCompare(b.name, "es");
+  });
+  return rows;
 }

@@ -5,7 +5,11 @@ import {
   patchCustomerAdminFields,
   type CrmCustomer,
 } from "@/lib/logistics/customers";
-import { createFieldRoute, updateFieldRouteStatus, type FieldRoute } from "@/lib/logistics/field-routes";
+import {
+  createFieldRoute,
+  updateFieldRouteStatus,
+  type FieldRoute,
+} from "@/lib/logistics/field-routes";
 
 export function zoneKey(value: string) {
   return value
@@ -24,7 +28,10 @@ export type ZoneBucket = {
 };
 
 export function groupCustomersByZone(customers: CrmCustomer[]): ZoneBucket[] {
-  const buckets = new Map<string, ZoneBucket & { labels: Map<string, number> }>();
+  const buckets = new Map<
+    string,
+    ZoneBucket & { labels: Map<string, number> }
+  >();
   for (const customer of customers) {
     const raw = (customer.zone || "").trim();
     if (!raw) continue;
@@ -44,46 +51,68 @@ export function groupCustomersByZone(customers: CrmCustomer[]): ZoneBucket[] {
   }
   return [...buckets.values()]
     .map((bucket) => {
-      const label = [...bucket.labels.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"))[0]?.[0] || bucket.label;
-      return { key: bucket.key, label, count: bucket.count, customerIds: bucket.customerIds };
+      const label =
+        [...bucket.labels.entries()].sort(
+          (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es")
+        )[0]?.[0] || bucket.label;
+      return {
+        key: bucket.key,
+        label,
+        count: bucket.count,
+        customerIds: bucket.customerIds,
+      };
     })
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "es"));
 }
 
-export async function assignZoneCoverage(
+/**
+ * Asigna SOLO los locales elegidos (orden = paradas).
+ * No asigna toda la zona: zona geográfica ≠ cartera.
+ */
+export async function assignSelectedCoverage(
   supabase: SupabaseClient,
   input: {
     sellerUserId: string;
-    zone: ZoneBucket;
+    zoneLabel: string;
+    /** Orden de visita */
+    customerIds: string[];
     customers: CrmCustomer[];
     routeDate: string;
     createdBy: string;
     role: StaffRole;
     existingRoutes: FieldRoute[];
+    addToPortfolio?: boolean;
     onProgress?: (done: number, total: number) => void;
   }
 ) {
-  const chosen = input.customers.filter((customer) => input.zone.customerIds.includes(customer.id));
-  if (!chosen.length) throw new Error("Esa zona no tiene establecimientos.");
+  const orderedIds = [...new Set(input.customerIds.filter(Boolean))];
+  if (!orderedIds.length) {
+    throw new Error("Elige al menos un establecimiento.");
+  }
 
+  const byId = new Map(input.customers.map((c) => [c.id, c]));
+  const chosen = orderedIds
+    .map((id) => byId.get(id))
+    .filter((c): c is CrmCustomer => Boolean(c));
+  if (!chosen.length) {
+    throw new Error("Los locales elegidos no están disponibles.");
+  }
+
+  const addToPortfolio = input.addToPortfolio !== false;
   let done = 0;
-  const pending = chosen.slice();
   const failures: string[] = [];
 
-  async function take() {
-    const customer = pending.shift();
-    if (!customer) return;
-    try {
-      if (customer.default_seller_id === input.sellerUserId) {
-        done += 1;
-      } else if (!customer.default_seller_id) {
-        await patchCustomerAdminFields(supabase, {
-          id: customer.id,
-          default_seller_id: input.sellerUserId,
-          setDefaultSeller: true,
-        });
-        done += 1;
-      } else {
+  if (addToPortfolio) {
+    for (const customer of chosen) {
+      try {
+        if (!customer.default_seller_id) {
+          await patchCustomerAdminFields(supabase, {
+            id: customer.id,
+            default_seller_id: input.sellerUserId,
+            setDefaultSeller: true,
+          });
+        }
+        // Fila en customer_assignments (la app móvil lee solo esto).
         await assignCustomerSeller(
           supabase,
           {
@@ -95,25 +124,22 @@ export async function assignZoneCoverage(
           { role: input.role }
         );
         done += 1;
+      } catch (caught) {
+        const err = caught as { message?: string };
+        failures.push(err.message || customer.name || customer.id);
       }
-    } catch (caught) {
-      const err = caught as { message?: string };
-      failures.push(err.message || customer.name || customer.id);
+      input.onProgress?.(done, chosen.length);
     }
-    input.onProgress?.(done, chosen.length);
-    await take();
-  }
-
-  await Promise.all(Array.from({ length: Math.min(4, chosen.length) }, () => take()));
-  if (done === 0) {
-    throw new Error(failures[0] || "No se pudo asignar la cartera de esa zona.");
+    if (done === 0) {
+      throw new Error(failures[0] || "No se pudo asignar la cartera seleccionada.");
+    }
   }
 
   const created = await createFieldRoute(supabase, {
     routeDate: input.routeDate,
     sellerUserId: input.sellerUserId,
-    notes: `Cobertura ${input.zone.label}`,
-    customerIds: chosen.map((customer) => customer.id),
+    notes: `Ruta ${input.zoneLabel} · ${chosen.length} paradas`,
+    customerIds: chosen.map((c) => c.id),
     createdBy: input.createdBy,
   });
 
@@ -127,5 +153,40 @@ export async function assignZoneCoverage(
     await updateFieldRouteStatus(supabase, route.id, "cancelada");
   }
 
-  return { code: created.code, assigned: done, total: chosen.length, failed: failures.length };
+  return {
+    code: created.code,
+    assigned: addToPortfolio ? done : 0,
+    total: chosen.length,
+    failed: failures.length,
+  };
+}
+
+/** @deprecated Usar assignSelectedCoverage con customerIds explícitos. */
+export async function assignZoneCoverage(
+  supabase: SupabaseClient,
+  input: {
+    sellerUserId: string;
+    zone: ZoneBucket;
+    customers: CrmCustomer[];
+    routeDate: string;
+    createdBy: string;
+    role: StaffRole;
+    existingRoutes: FieldRoute[];
+    customerIds?: string[];
+    onProgress?: (done: number, total: number) => void;
+  }
+) {
+  return assignSelectedCoverage(supabase, {
+    sellerUserId: input.sellerUserId,
+    zoneLabel: input.zone.label,
+    customerIds: input.customerIds?.length
+      ? input.customerIds
+      : input.zone.customerIds,
+    customers: input.customers,
+    routeDate: input.routeDate,
+    createdBy: input.createdBy,
+    role: input.role,
+    existingRoutes: input.existingRoutes,
+    onProgress: input.onProgress,
+  });
 }

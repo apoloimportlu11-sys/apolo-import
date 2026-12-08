@@ -109,7 +109,7 @@ function linesFromQuoteItems(items: QuoteItem[]): OrderLine[] {
   }));
 }
 
-async function resolveDefaultWarehouseId(supabase: SupabaseClient) {
+export async function resolveDefaultWarehouseId(supabase: SupabaseClient) {
   try {
     const warehouses = await fetchWarehouses(supabase);
     const preferred =

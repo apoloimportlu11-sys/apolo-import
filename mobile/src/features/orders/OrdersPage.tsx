@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Icon } from '../../components/ui/Icon.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
@@ -9,6 +9,11 @@ import { getSupabase } from '../../services/supabase.ts'
 export function OrdersPage() {
   const { profile } = useAuth()
   const { customers } = usePortfolio()
+  const location = useLocation()
+  const justCreated =
+    location.state && typeof location.state === 'object' && 'justCreated' in location.state
+      ? String((location.state as { justCreated?: string }).justCreated || '')
+      : ''
   const [orders, setOrders] = useState<SellerOrder[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -43,7 +48,7 @@ export function OrdersPage() {
           <div>
             <p className="ap-eyebrow">Cartera del vendedor</p>
             <h1 className="ap-title">Pedidos</h1>
-            <p className="ap-sub">Los pedidos de tus establecimientos, incluidos los que ya estaban registrados.</p>
+            <p className="ap-sub">Pedidos de tus locales. Logística los ve para alistar.</p>
           </div>
           <Link className="ap-iconbtn red" to="/pedidos/nuevo" aria-label="Registrar pedido">
             <Icon name="plus" className="od-icon i-20" />
@@ -51,6 +56,11 @@ export function OrdersPage() {
         </div>
       </header>
 
+      {justCreated ? (
+        <p className="ap-sub" style={{ marginBottom: 12 }}>
+          Pedido <strong>{justCreated}</strong> enviado. Ya aparece en logística / admin.
+        </p>
+      ) : null}
       {error ? <p className="ap-error is-visible">{error}</p> : null}
       {loading ? <p className="ap-sub">Cargando pedidos…</p> : null}
       {!loading && orders.length === 0 ? (

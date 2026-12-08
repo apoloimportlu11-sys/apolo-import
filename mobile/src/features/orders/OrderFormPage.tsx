@@ -3,8 +3,15 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../../components/ui/Icon.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
-import { createSellerOrder, fetchCatalog, type CatalogProduct } from '../../services/orders.ts'
+import {
+  createSellerOrder,
+  fetchCatalog,
+  type CatalogProduct,
+  type SellerOrderLineInput,
+} from '../../services/orders.ts'
 import { getSupabase } from '../../services/supabase.ts'
+
+type CartLine = SellerOrderLineInput & { key: string }
 
 export function OrderFormPage() {
   const { profile } = useAuth()
@@ -14,9 +21,11 @@ export function OrderFormPage() {
   const preset = findCustomer(params.get('cliente') ?? undefined)
   const [customerId, setCustomerId] = useState(preset?.id || '')
   const [catalog, setCatalog] = useState<CatalogProduct[]>([])
+  const [catalogQuery, setCatalogQuery] = useState('')
   const [productId, setProductId] = useState('')
   const [presentationId, setPresentationId] = useState('')
   const [quantity, setQuantity] = useState(1)
+  const [cart, setCart] = useState<CartLine[]>([])
   const [notes, setNotes] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -33,32 +42,80 @@ export function OrderFormPage() {
       .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo leer el catálogo.'))
   }, [])
 
+  const filteredCatalog = useMemo(() => {
+    const needle = catalogQuery.trim().toLowerCase()
+    if (!needle) return catalog
+    return catalog.filter((item) =>
+      [item.brand, item.name].join(' ').toLowerCase().includes(needle),
+    )
+  }, [catalog, catalogQuery])
+
   const product = useMemo(() => catalog.find((item) => item.id === productId), [catalog, productId])
   const customer = findCustomer(customerId)
+  const needsPresentation = Boolean(product?.presentations.length)
+  const cartUnits = cart.reduce((sum, line) => sum + line.quantity, 0)
+
+  function addToCart() {
+    if (!product) {
+      setError('Elige un producto.')
+      return
+    }
+    if (needsPresentation && !presentationId) {
+      setError('Elige la presentación.')
+      return
+    }
+    const presentation = product.presentations.find((item) => item.id === presentationId)
+    const qty = Math.max(1, Math.floor(quantity) || 1)
+    const key = `${product.id}:${presentation?.id || ''}`
+    setCart((prev) => {
+      const existing = prev.find((line) => line.key === key)
+      if (existing) {
+        return prev.map((line) =>
+          line.key === key ? { ...line, quantity: line.quantity + qty } : line,
+        )
+      }
+      return [
+        ...prev,
+        {
+          key,
+          productId: product.id,
+          productName: product.name,
+          brand: product.brand,
+          presentationId: presentation?.id || '',
+          presentationLabel: presentation?.label || '',
+          quantity: qty,
+        },
+      ]
+    })
+    setQuantity(1)
+    setError(null)
+  }
+
+  function removeFromCart(key: string) {
+    setCart((prev) => prev.filter((line) => line.key !== key))
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     const supabase = getSupabase()
-    if (!supabase || !profile || !customer || !product) return
-    const presentation = product.presentations.find((item) => item.id === presentationId)
+    if (!supabase || !profile || !customer) return
+    if (!cart.length) {
+      setError('Agrega uno o más productos al pedido.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
-      await createSellerOrder(supabase, {
+      const created = await createSellerOrder(supabase, {
         sellerId: profile.id,
         customerId: customer.id,
         clientName: customer.tradeName,
         phone: customer.phone,
         city: customer.city,
         notes,
-        productId: product.id,
-        productName: product.name,
-        brand: product.brand,
-        presentationId: presentation?.id || '',
-        presentationLabel: presentation?.label || '',
-        quantity,
+        lines: cart.map(({ key: _key, ...line }) => line),
       })
-      navigate('/pedidos')
+      navigate('/pedidos', { state: { justCreated: created.code } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar el pedido.')
     } finally {
@@ -75,18 +132,28 @@ export function OrderFormPage() {
               <Icon name="chevronLeft" className="od-icon i-20" />
             </Link>
             <div>
-              <p className="ap-eyebrow">Pedido de la visita</p>
+              <p className="ap-eyebrow">Venta de campo</p>
               <h1 className="ap-title ap-title-sm">Registrar pedido</h1>
             </div>
           </div>
         </div>
+        <p className="ap-sub">
+          Puedes agregar varios productos. Logística los ve para alistar.
+        </p>
       </header>
+
       <form className="ap-stack-12" onSubmit={onSubmit}>
         <div className="ap-field">
           <label className="ap-label" htmlFor="order-customer">
-            Establecimiento
+            Establecimiento *
           </label>
-          <select id="order-customer" className="ap-select" required value={customerId} onChange={(event) => setCustomerId(event.target.value)}>
+          <select
+            id="order-customer"
+            className="ap-select"
+            required
+            value={customerId}
+            onChange={(event) => setCustomerId(event.target.value)}
+          >
             <option value="">Elige un local</option>
             {customers.map((item) => (
               <option key={item.id} value={item.id}>
@@ -94,7 +161,29 @@ export function OrderFormPage() {
               </option>
             ))}
           </select>
+          {customers.length === 0 ? (
+            <p className="ap-sub" style={{ marginTop: 6 }}>
+              Sin cartera.{' '}
+              <Link to="/clientes/nuevo" className="ap-linkbtn">
+                Registrar local
+              </Link>
+            </p>
+          ) : null}
         </div>
+
+        <div className="ap-field">
+          <label className="ap-label" htmlFor="order-catalog-q">
+            Buscar en catálogo
+          </label>
+          <input
+            id="order-catalog-q"
+            className="ap-input"
+            value={catalogQuery}
+            onChange={(event) => setCatalogQuery(event.target.value)}
+            placeholder="Ej. 20W50, Apolo, Overts…"
+          />
+        </div>
+
         <div className="ap-field">
           <label className="ap-label" htmlFor="order-product">
             Producto
@@ -102,7 +191,6 @@ export function OrderFormPage() {
           <select
             id="order-product"
             className="ap-select"
-            required
             value={productId}
             onChange={(event) => {
               setProductId(event.target.value)
@@ -110,16 +198,17 @@ export function OrderFormPage() {
             }}
           >
             <option value="">Elige un producto</option>
-            {catalog.map((item) => (
+            {filteredCatalog.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.brand ? `${item.brand} · ${item.name}` : item.name}
               </option>
             ))}
           </select>
         </div>
+
         <div className="ap-field">
           <label className="ap-label" htmlFor="order-presentation">
-            Presentación
+            Presentación{needsPresentation ? ' *' : ''}
           </label>
           <select
             id="order-presentation"
@@ -128,7 +217,9 @@ export function OrderFormPage() {
             onChange={(event) => setPresentationId(event.target.value)}
             disabled={!product?.presentations.length}
           >
-            <option value="">{product?.presentations.length ? 'Elige una presentación' : 'Sin presentaciones'}</option>
+            <option value="">
+              {product?.presentations.length ? 'Elige una presentación' : 'Sin presentaciones'}
+            </option>
             {product?.presentations.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.label}
@@ -136,6 +227,7 @@ export function OrderFormPage() {
             ))}
           </select>
         </div>
+
         <div className="ap-field">
           <label className="ap-label" htmlFor="order-qty">
             Cantidad
@@ -145,20 +237,74 @@ export function OrderFormPage() {
             className="ap-input"
             type="number"
             min={1}
-            required
             value={quantity}
             onChange={(event) => setQuantity(Number(event.target.value))}
           />
         </div>
+
+        <button
+          className="ap-btn ap-btn-secondary ap-btn-block"
+          type="button"
+          onClick={addToCart}
+          disabled={!productId}
+        >
+          Agregar al pedido
+        </button>
+
+        <div className="ap-field">
+          <span className="ap-label">
+            Pedido · {cart.length} producto{cart.length === 1 ? '' : 's'} · {cartUnits} und.
+          </span>
+          {cart.length === 0 ? (
+            <p className="ap-sub">Todavía no hay líneas. Agrega productos arriba.</p>
+          ) : (
+            <ul className="ap-list" style={{ marginTop: 8 }}>
+              {cart.map((line) => (
+                <li key={line.key} className="ap-listrow">
+                  <span className="ap-list-main ap-fill">
+                    <span className="ap-list-title">
+                      {[line.brand, line.productName].filter(Boolean).join(' · ')}
+                    </span>
+                    <span className="ap-list-sub">
+                      {line.quantity} und.
+                      {line.presentationLabel ? ` · ${line.presentationLabel}` : ''}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="ap-iconbtn"
+                    aria-label="Quitar"
+                    onClick={() => removeFromCart(line.key)}
+                  >
+                    <Icon name="x" className="od-icon i-18" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
         <div className="ap-field">
           <label className="ap-label" htmlFor="order-notes">
             Nota
           </label>
-          <textarea id="order-notes" className="ap-textarea" value={notes} onChange={(event) => setNotes(event.target.value)} />
+          <textarea
+            id="order-notes"
+            className="ap-textarea"
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            placeholder="Opcional: urgencia, referencia…"
+          />
         </div>
+
         {error ? <p className="ap-error is-visible">{error}</p> : null}
-        <button className="ap-btn ap-btn-primary ap-btn-block" type="submit" disabled={saving || !customerId || !productId}>
-          {saving ? 'Guardando…' : 'Guardar pedido'}
+
+        <button
+          className="ap-btn ap-btn-primary ap-btn-block"
+          type="submit"
+          disabled={saving || !customerId || cart.length === 0 || customers.length === 0}
+        >
+          {saving ? 'Enviando a logística…' : `Registrar pedido (${cartUnits} und.)`}
         </button>
       </form>
     </section>

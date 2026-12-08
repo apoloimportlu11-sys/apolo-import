@@ -334,7 +334,7 @@ export default function LogisticaVendedoresPage() {
                       href={`/logistica/mapa?vendedor=${row.id}`}
                       className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
                     >
-                      Seguimiento
+                      Ver seguimiento
                     </Link>
                     <Link
                       href={`/logistica/reportes?vendedor=${row.id}`}

@@ -21,6 +21,8 @@ import MonitorAlerts, {
 import MonitorKpiStrip, {
   type MonitorKpi,
 } from "@/components/logistica/MonitorKpiStrip";
+import FieldOrdersFeed from "@/components/logistica/FieldOrdersFeed";
+import FieldOutboundFeed from "@/components/logistica/FieldOutboundFeed";
 import {
   FieldEmpty,
   FieldError,
@@ -35,6 +37,14 @@ import {
   fetchFieldDashboardStats,
   type FieldDashboardStats,
 } from "@/lib/logistics/field-read";
+import {
+  fetchFieldOrdersFeed,
+  type FieldOrderFeedItem,
+} from "@/lib/logistics/field-orders";
+import {
+  fetchFieldOutboundByCustomer,
+  type FieldOutboundRow,
+} from "@/lib/logistics/field-outbound";
 
 const emptyStats: FieldDashboardStats = {
   establishmentsTotal: 0,
@@ -88,6 +98,8 @@ export default function LogisticaDashboardPage() {
   const logisticsRole = isLogisticsRole(role) ? role : null;
   const isManager = logisticsRole === "admin" || logisticsRole === "supervisor";
   const [stats, setStats] = useState<FieldDashboardStats>(emptyStats);
+  const [fieldOrders, setFieldOrders] = useState<FieldOrderFeedItem[]>([]);
+  const [outbound, setOutbound] = useState<FieldOutboundRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,12 +108,24 @@ export default function LogisticaDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const next = await fetchFieldDashboardStats(supabase, { role, userId });
+      const [next, orders, outs] = await Promise.all([
+        fetchFieldDashboardStats(supabase, { role, userId }),
+        fetchFieldOrdersFeed(supabase, { days: 7, limit: 25 }).catch(
+          () => [] as FieldOrderFeedItem[]
+        ),
+        fetchFieldOutboundByCustomer(supabase, { days: 14, limit: 12 }).catch(
+          () => [] as FieldOutboundRow[]
+        ),
+      ]);
       setStats(next);
+      setFieldOrders(orders);
+      setOutbound(outs);
     } catch (e: unknown) {
       const err = e as { message?: string };
       setError(err.message || "No se pudieron cargar los indicadores");
       setStats(emptyStats);
+      setFieldOrders([]);
+      setOutbound([]);
     } finally {
       setLoading(false);
     }
@@ -165,7 +189,23 @@ export default function LogisticaDashboardPage() {
     },
   ];
 
+  const fieldOrdersToday = fieldOrders.filter((order) => {
+    const created = new Date(order.createdAt);
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return created >= start;
+  }).length;
+
   const alerts: MonitorAlertItem[] = [];
+  if (fieldOrdersToday > 0) {
+    alerts.push({
+      id: "field-orders",
+      title: `${fieldOrdersToday} pedido${fieldOrdersToday === 1 ? "" : "s"} de campo hoy`,
+      detail: "Alistar productos — ver feed abajo o Pedidos de campo",
+      href: "/logistica/pedidos",
+      tone: "warning",
+    });
+  }
   if (stats.visitsFailed > 0) {
     alerts.push({
       id: "failed",
@@ -283,6 +323,10 @@ export default function LogisticaDashboardPage() {
           <MonitorKpiStrip items={kpis} />
 
           <MonitorAlerts items={alerts} />
+
+          <FieldOrdersFeed items={fieldOrders} />
+
+          <FieldOutboundFeed items={outbound} />
 
           <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
             <article className="flex flex-col rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] xl:col-span-7">

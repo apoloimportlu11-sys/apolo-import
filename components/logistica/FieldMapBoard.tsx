@@ -2,15 +2,23 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
-import { MapPinned, X } from "lucide-react";
+import { MapPinned, Store, X } from "lucide-react";
 import type { FieldMapPoint, SalesVisit } from "@/lib/logistics/field-read";
 import type { CoverageZone } from "@/lib/logistics/coverage-zones";
+import type {
+  GpsLastPosition,
+  GpsTrailPoint,
+} from "@/lib/logistics/gps-trail";
 import type { FieldVisitPin } from "@/components/logistica/FieldMapCanvas";
 import FieldMapFilters, {
   DEFAULT_MAP_FILTERS,
+  TRACKING_MAP_FILTERS,
   type FieldMapFilterState,
 } from "@/components/logistica/FieldMapFilters";
 import FieldMapPointSheet from "@/components/logistica/FieldMapPointSheet";
+import EstablishmentSignalBadge, {
+  establishmentSignalAccent,
+} from "@/components/logistica/EstablishmentSignalBadge";
 import { isApproximatePrecision } from "@/lib/logistics/map-geo";
 
 const FieldMapCanvas = dynamic(
@@ -39,6 +47,8 @@ export default function FieldMapBoard({
   visitPins = [],
   visits = [],
   coverageZones = [],
+  trailByUser,
+  lastPositions = [],
   heightClassName,
   pickMode = false,
   draftPin = null,
@@ -49,13 +59,16 @@ export default function FieldMapBoard({
   onAssignSelected,
   onClearDraft,
   deleting = false,
-  showList = true,
+  showList = false,
   filterMode = "full",
+  trackingMode = false,
 }: {
   points: FieldMapPoint[];
   visitPins?: FieldVisitPin[];
   visits?: SalesVisit[];
   coverageZones?: CoverageZone[];
+  trailByUser?: Map<string, GpsTrailPoint[]>;
+  lastPositions?: GpsLastPosition[];
   heightClassName?: string;
   pickMode?: boolean;
   draftPin?: { lat: number; lng: number } | null;
@@ -68,8 +81,16 @@ export default function FieldMapBoard({
   deleting?: boolean;
   showList?: boolean;
   filterMode?: "full" | "compact" | "none";
+  /** G3: foco en un vendedor — misma capa viva, filtros de seguimiento. */
+  trackingMode?: boolean;
 }) {
-  const [filters, setFilters] = useState<FieldMapFilterState>(DEFAULT_MAP_FILTERS);
+  const [filters, setFilters] = useState<FieldMapFilterState>(
+    trackingMode ? TRACKING_MAP_FILTERS : DEFAULT_MAP_FILTERS
+  );
+
+  useEffect(() => {
+    setFilters(trackingMode ? TRACKING_MAP_FILTERS : DEFAULT_MAP_FILTERS);
+  }, [trackingMode]);
   const [internalSelected, setInternalSelected] = useState<string | null>(
     points[0]?.locationId ?? null
   );
@@ -94,6 +115,11 @@ export default function FieldMapBoard({
   }, [points, filters.precision, filters.zone]);
 
   const visibleVisitPins = filters.showVisits ? visitPins : [];
+  const trailMap = trailByUser || new Map<string, GpsTrailPoint[]>();
+  const trailPointCount = [...trailMap.values()].reduce(
+    (sum, pts) => sum + pts.length,
+    0
+  );
 
   useEffect(() => {
     if (controlledSelectedId !== undefined) return;
@@ -153,6 +179,8 @@ export default function FieldMapBoard({
             visits: visitPins.length,
             visibleEstablishments: filteredPoints.length,
             coverageZones: coverageZones.filter((z) => z.is_active).length,
+            trailPoints: trailPointCount,
+            liveSellers: lastPositions.length,
           }}
         />
       ) : null}
@@ -165,6 +193,9 @@ export default function FieldMapBoard({
             {visibleVisitPins.length} check-ins
             {filters.showCoverageZones
               ? ` · ${coverageZones.filter((z) => z.is_active).length} zonas`
+              : ""}
+            {filters.showTrail
+              ? ` · ${lastPositions.length} en vivo`
               : ""}
             {pickMode ? " · clic para fijar pin" : ""}
           </p>
@@ -186,6 +217,9 @@ export default function FieldMapBoard({
           showVisits={filters.showVisits}
           coverageZones={coverageZones}
           showCoverageZones={filters.showCoverageZones}
+          trailByUser={trailMap}
+          lastPositions={lastPositions}
+          showTrail={filters.showTrail}
         />
 
         {draftPin ? (
@@ -216,9 +250,17 @@ export default function FieldMapBoard({
               onAssign={onAssignSelected}
             />
           </div>
+        ) : trackingMode &&
+          trailPointCount === 0 &&
+          lastPositions.length === 0 ? (
+          <div className="border-t border-[var(--logistica-line)] px-4 py-3 text-sm text-[var(--logistica-muted)]">
+            Sin traza GPS hoy. Pedile al vendedor activar «Compartir ubicación»
+            en la app de campo; al recibir pings, aparecen aquí en vivo.
+          </div>
         ) : filteredPoints.length === 0 &&
           visibleVisitPins.length === 0 &&
-          !draftPin ? (
+          !draftPin &&
+          !filters.showTrail ? (
           <div className="border-t border-[var(--logistica-line)] px-4 py-3 text-sm text-[var(--logistica-muted)]">
             Sin resultados con los filtros actuales. Ajusta zona/precisión o
             registra GPS.
@@ -228,29 +270,53 @@ export default function FieldMapBoard({
 
       {showList && filteredPoints.length > 0 ? (
         <ul className="divide-y divide-[var(--logistica-line)] overflow-hidden rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)]">
-          {filteredPoints.slice(0, 80).map((point, index) => (
-            <li key={point.locationId}>
-              <button
-                type="button"
-                className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-[var(--logistica-subtle)]"
-                onClick={() => handleSelect(point.locationId)}
-              >
-                <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--logistica-red-soft)] text-[11px] font-bold text-[var(--logistica-red)]">
-                  {index + 1}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">
-                    {point.customerName}
+          {filteredPoints.slice(0, 80).map((point) => {
+            const selected = point.locationId === selectedId;
+            return (
+              <li key={point.locationId}>
+                <button
+                  type="button"
+                  className={`flex w-full items-stretch gap-3 border-l-4 px-3 py-2.5 text-left transition-colors hover:bg-[var(--logistica-subtle)] ${establishmentSignalAccent(point.signal)} ${
+                    selected ? "bg-[var(--logistica-subtle)]" : ""
+                  }`}
+                  onClick={() => handleSelect(point.locationId)}
+                >
+                  <span className="relative mt-0.5 size-12 shrink-0 overflow-hidden rounded-md bg-[var(--logistica-subtle)]">
+                    {point.photoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={point.photoUrl}
+                        alt=""
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex size-full items-center justify-center text-[var(--logistica-faint)]">
+                        <Store className="size-5" />
+                      </span>
+                    )}
                   </span>
-                  <span className="block truncate text-xs text-[var(--logistica-muted)]">
-                    {[point.zone, point.city, point.address]
-                      .filter(Boolean)
-                      .join(" · ") || point.label}
+                  <span className="min-w-0 flex-1 py-0.5">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-semibold">
+                        {point.customerName}
+                      </span>
+                      <EstablishmentSignalBadge signal={point.signal} />
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-[var(--logistica-muted)]">
+                      {[point.zone, point.city, point.address]
+                        .filter(Boolean)
+                        .join(" · ") || point.label}
+                    </span>
+                    {!point.photoUrl ? (
+                      <span className="mt-1 block text-[10px] font-medium text-[var(--logistica-faint)]">
+                        Sin foto de fachada
+                      </span>
+                    ) : null}
                   </span>
-                </span>
-              </button>
-            </li>
-          ))}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </div>

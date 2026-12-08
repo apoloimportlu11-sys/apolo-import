@@ -4,6 +4,7 @@ import { RequireAuth } from '../components/layout/RequireAuth.tsx'
 import { LoginPage } from '../features/auth/LoginPage.tsx'
 import { CustomerProfilePage } from '../features/customers/CustomerProfilePage.tsx'
 import { CustomersPage } from '../features/customers/CustomersPage.tsx'
+import { NewCustomerPage } from '../features/customers/NewCustomerPage.tsx'
 import { DashboardPage } from '../features/dashboard/DashboardPage.tsx'
 import { MapPage } from '../features/map/MapPage.tsx'
 import { OrderFormPage } from '../features/orders/OrderFormPage.tsx'
@@ -24,6 +25,7 @@ export const router = createBrowserRouter([
           { index: true, element: <DashboardPage /> },
           { path: 'mapa', element: <MapPage /> },
           { path: 'clientes', element: <CustomersPage /> },
+          { path: 'clientes/nuevo', element: <NewCustomerPage /> },
           { path: 'clientes/:customerId', element: <CustomerProfilePage /> },
           { path: 'visitas', element: <VisitsPage /> },
           { path: 'visitas/nueva', element: <VisitFormPage /> },

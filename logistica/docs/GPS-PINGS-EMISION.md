@@ -37,8 +37,18 @@ Insert en `gps_pings`. El trigger actualiza `gps_last_positions` si el ping es m
 
 `select public.gps_pings_purge_older_than(60);` — solo admin / service_role.
 
-## Fuera de G0
+## Cliente móvil (G1)
 
-- Polilínea en `/logistica/mapa`
-- Emisión automática desde Capacitor
-- Background continuo
+- Toggle en inicio: «Compartir ubicación» (`localStorage` `apolo-vendedor-tracking`).
+- Solo con GPS `on` y sesión autenticada.
+- Throttle: ≥45s o ≥35 m de movimiento.
+- Fuente: `foreground`.
+
+## Mapa logística (G2)
+
+- Capa «Traza»: polilíneas de `gps_pings` del día + pins de `gps_last_positions`.
+
+## Fuera de alcance ahora
+
+- Emisión background Capacitor 24/7
+- Background continuo sin opt-in

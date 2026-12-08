@@ -32,9 +32,15 @@ export function visitOutcomeCode(label: string) {
   return OUTCOME[label] || 'realizada'
 }
 
-export async function uploadCustomerPhoto(supabase: SupabaseClient, customerId: string, file: File) {
+export async function uploadCustomerPhoto(
+  supabase: SupabaseClient,
+  customerId: string,
+  file: File,
+  fileName = 'foto.jpg',
+) {
   const blob = await fileToJpeg(file)
-  const path = `${customerId}/foto.jpg`
+  const safeName = fileName.replace(/[^\w.-]+/g, '-') || 'foto.jpg'
+  const path = `${customerId}/${safeName}`
   const uploaded = await supabase.storage.from('customer-photos').upload(path, blob, {
     upsert: true,
     contentType: 'image/jpeg',
@@ -50,6 +56,136 @@ export async function uploadCustomerPhoto(supabase: SupabaseClient, customerId: 
   }
   const { data } = supabase.storage.from('customer-photos').getPublicUrl(path)
   return `${data.publicUrl}?v=${Date.now()}`
+}
+
+function isValidCoord(lat: number, lng: number) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false
+  if (lat === 0 && lng === 0) return false
+  return true
+}
+
+/**
+ * Alta de establecimiento en calle (M3 / paso 1 sprint móvil):
+ * RPC + assignment (trigger) + GPS en customer_locations + fotos obligatorias.
+ * Sin coordenadas no aparece en el mapa de logística.
+ */
+export async function createFieldEstablishment(
+  supabase: SupabaseClient,
+  input: {
+    name: string
+    contact?: string
+    phone?: string
+    address: string
+    zone?: string
+    city?: string
+    notes?: string
+    lat: number
+    lng: number
+    facadePhoto: File
+    referencePhoto: File
+  },
+) {
+  const name = input.name.trim()
+  const address = input.address.trim()
+  if (!name) throw new Error('El nombre del establecimiento es obligatorio.')
+  if (!address) throw new Error('La dirección es obligatoria.')
+  if (!input.facadePhoto || !input.referencePhoto) {
+    throw new Error('Se requieren dos fotos: fachada y referencia del local.')
+  }
+  if (!isValidCoord(input.lat, input.lng)) {
+    throw new Error('Activa el GPS o fija coordenadas válidas para ubicar el local en el mapa.')
+  }
+
+  const { data: created, error: createError } = await supabase.rpc('crm_create_my_establishment', {
+    p_name: name,
+    p_contact_name: input.contact?.trim() || null,
+    p_phone: input.phone?.trim() || null,
+    p_email: null,
+    p_city: input.city?.trim() || null,
+    p_zone: input.zone?.trim() || null,
+    p_notes: input.notes?.trim() || null,
+    p_document_id: null,
+    p_address: address,
+    p_sheet_extra: {},
+  })
+
+  let customerId: string | null = null
+  if (createError) {
+    if (
+      createError.code === 'PGRST202' ||
+      /crm_create_my_establishment/i.test(createError.message || '')
+    ) {
+      const { data: inserted, error: insertError } = await supabase
+        .from('customers')
+        .insert({
+          name,
+          contact_name: input.contact?.trim() || null,
+          phone: input.phone?.trim() || null,
+          city: input.city?.trim() || null,
+          zone: input.zone?.trim() || null,
+          notes: input.notes?.trim() || null,
+          address,
+        })
+        .select('id')
+        .maybeSingle()
+      if (insertError) throw insertError
+      customerId = inserted?.id ? String(inserted.id) : null
+    } else {
+      throw createError
+    }
+  } else {
+    const row = created as { id?: string } | null
+    customerId = row?.id ? String(row.id) : null
+  }
+
+  if (!customerId) throw new Error('No se pudo crear el establecimiento (RLS).')
+
+  const facadeUrl = await uploadCustomerPhoto(supabase, customerId, input.facadePhoto, 'foto.jpg')
+  const referenceUrl = await uploadCustomerPhoto(
+    supabase,
+    customerId,
+    input.referencePhoto,
+    'referencia.jpg',
+  )
+
+  const { error: photoError } = await supabase
+    .from('customers')
+    .update({
+      photo_url: facadeUrl,
+      sheet_extra: {
+        photo_referencia: referenceUrl,
+        alta_origen: 'movil_campo',
+      },
+    })
+    .eq('id', customerId)
+  if (photoError) {
+    const detail = photoError.message || ''
+    throw new Error(
+      /photo_url|sheet_extra|schema cache|does not exist/i.test(detail)
+        ? 'Falta ejecutar logistica/sql/015_field_pilot.sql (foto) o revisar sheet_extra.'
+        : detail || 'No se guardaron las fotos en la ficha.',
+    )
+  }
+
+  const { error: locError } = await supabase.from('customer_locations').insert({
+    customer_id: customerId,
+    label: 'Principal',
+    address,
+    city: input.city?.trim() || null,
+    reference_note: 'geo:street · alta móvil',
+    lat: input.lat,
+    lng: input.lng,
+    is_primary: true,
+  })
+  if (locError) {
+    throw new Error(
+      locError.message ||
+        'El local se creó pero no se pudo guardar el GPS. Revisa permisos de customer_locations.',
+    )
+  }
+
+  return { id: customerId, photoUrl: facadeUrl, referenceUrl }
 }
 
 export async function saveCustomerCard(

@@ -1,12 +1,15 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  ArrowLeft,
   Crosshair,
   Loader2,
   MapPin,
   Navigation,
+  Radio,
   RefreshCw,
   Save,
   Sparkles,
@@ -14,6 +17,7 @@ import {
 import { createBrowserSupabase } from "@/lib/supabase-client";
 import { useAdminRole } from "@/hooks/use-admin-role";
 import FieldMapBoard from "@/components/logistica/FieldMapBoard";
+import FieldMapLegend from "@/components/logistica/FieldMapLegend";
 import {
   FieldEmpty,
   FieldError,
@@ -45,6 +49,13 @@ import {
   fetchCoverageZones,
   type CoverageZone,
 } from "@/lib/logistics/coverage-zones";
+import {
+  fetchGpsLastPositions,
+  fetchGpsTrailToday,
+  groupTrailByUser,
+  type GpsLastPosition,
+  type GpsTrailPoint,
+} from "@/lib/logistics/gps-trail";
 
 type BulkProgress = {
   done: number;
@@ -54,6 +65,23 @@ type BulkProgress = {
   current: string;
 };
 
+function formatSignalAge(iso: string | undefined | null): string {
+  if (!iso) return "Sin señal hoy";
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "Sin señal hoy";
+  const mins = Math.floor(ms / 60_000);
+  if (mins < 1) return "hace unos segundos";
+  if (mins < 60) return `hace ${mins} min`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `hace ${hours} h`;
+  return new Date(iso).toLocaleString("es-PE", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function LogisticaMapaContent() {
   const supabase = useMemo(() => createBrowserSupabase(), []);
   const searchParams = useSearchParams();
@@ -62,6 +90,10 @@ function LogisticaMapaContent() {
   const [visitPins, setVisitPins] = useState<FieldVisitCheckinPin[]>([]);
   const [visits, setVisits] = useState<SalesVisit[]>([]);
   const [coverageZones, setCoverageZones] = useState<CoverageZone[]>([]);
+  const [trailByUser, setTrailByUser] = useState<Map<string, GpsTrailPoint[]>>(
+    () => new Map()
+  );
+  const [lastPositions, setLastPositions] = useState<GpsLastPosition[]>([]);
   const [establishments, setEstablishments] = useState<EstablishmentListItem[]>(
     []
   );
@@ -103,13 +135,25 @@ function LogisticaMapaContent() {
     setError(null);
     try {
       const scope = { role, userId };
-      const [nextPoints, nextVisitRows, nextEstablishments, nextZones] =
-        await Promise.all([
-          fetchFieldMapPoints(supabase, scope),
-          fetchFieldVisits(supabase, scope, { limit: 300 }),
-          fetchFieldEstablishmentsWithGeo(supabase, scope),
-          fetchCoverageZones(supabase),
-        ]);
+      const [
+        nextPoints,
+        nextVisitRows,
+        nextEstablishments,
+        nextZones,
+        nextTrail,
+        nextLast,
+      ] = await Promise.all([
+        fetchFieldMapPoints(supabase, scope),
+        fetchFieldVisits(supabase, scope, { limit: 300 }),
+        fetchFieldEstablishmentsWithGeo(supabase, scope),
+        fetchCoverageZones(supabase),
+        fetchGpsTrailToday(supabase, {
+          userId: sellerFocus || undefined,
+        }),
+        fetchGpsLastPositions(supabase, {
+          userIds: sellerFocus ? [sellerFocus] : undefined,
+        }),
+      ]);
       let points = nextPoints;
       let visitRows = nextVisitRows;
       let listed = nextEstablishments;
@@ -146,6 +190,10 @@ function LogisticaMapaContent() {
       setCoverageZones(
         nextZones.error ? [] : nextZones.data.filter((z) => z.is_active)
       );
+      setTrailByUser(
+        nextTrail.error ? new Map() : groupTrailByUser(nextTrail.data)
+      );
+      setLastPositions(nextLast.error ? [] : nextLast.data);
       setSchemaMissing(false);
       setSelectedId((prev) =>
         points.some((p) => p.locationId === prev) ? prev : points[0]?.locationId ?? null
@@ -159,6 +207,8 @@ function LogisticaMapaContent() {
         setVisits([]);
         setEstablishments([]);
         setCoverageZones([]);
+        setTrailByUser(new Map());
+        setLastPositions([]);
       } else {
         setError(err.message || "No se pudieron cargar ubicaciones");
       }
@@ -171,10 +221,38 @@ function LogisticaMapaContent() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (roleLoading) return;
+    const tick = window.setInterval(() => {
+      void (async () => {
+        const [trail, last] = await Promise.all([
+          fetchGpsTrailToday(supabase, {
+            userId: sellerFocus || undefined,
+          }),
+          fetchGpsLastPositions(supabase, {
+            userIds: sellerFocus ? [sellerFocus] : undefined,
+          }),
+        ]);
+        if (!trail.error) setTrailByUser(groupTrailByUser(trail.data));
+        if (!last.error) setLastPositions(last.data);
+      })();
+    }, 30_000);
+    return () => window.clearInterval(tick);
+  }, [supabase, roleLoading, sellerFocus]);
+
   const withoutGeo = useMemo(
     () => establishments.filter((row) => !row.hasGeo),
     [establishments]
   );
+
+  const tracking = Boolean(sellerFocus);
+  const trailPointCount = useMemo(
+    () =>
+      [...trailByUser.values()].reduce((sum, pts) => sum + pts.length, 0),
+    [trailByUser]
+  );
+  const livePos = lastPositions[0] ?? null;
+  const signalAge = formatSignalAge(livePos?.recordedAt);
 
   const assignOptions = useMemo(() => {
     const selected = establishments.find((row) => row.id === assignCustomerId);
@@ -392,21 +470,32 @@ function LogisticaMapaContent() {
     <div className="mx-auto max-w-6xl space-y-5">
       <header className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--logistica-accent)]">
-          Campo · OpenStreetMap
+          {tracking ? "Seguimiento · misma capa viva" : "Campo · OpenStreetMap"}
         </p>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
+            {tracking ? (
+              <Link
+                href="/logistica/vendedores"
+                className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--logistica-muted)] hover:text-[var(--logistica-ink)]"
+              >
+                <ArrowLeft className="size-3.5" />
+                Vendedores
+              </Link>
+            ) : null}
             <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">
-              Mapa en vivo
+              {tracking
+                ? `Seguimiento · ${focusName || "vendedor"}`
+                : "Mapa en vivo"}
             </h1>
             <p className="mt-1 text-sm text-[var(--logistica-muted)]">
-              {focusName
-                ? `Seguimiento de ${focusName}: ruta de hoy y puntos de sus visitas.`
-                : "Locales con GPS y check-ins de visitas. Sin coordenadas inventadas."}
+              {tracking
+                ? "Traza GPS de hoy, posición actual y visitas del vendedor. Misma capa que el mapa en vivo."
+                : "Locales, cobertura, traza GPS y posición en vivo. Sin coordenadas inventadas."}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {canBulk ? (
+            {canBulk && !tracking ? (
               <button
                 type="button"
                 disabled={bulkRunning || withoutGeo.length === 0}
@@ -420,6 +509,14 @@ function LogisticaMapaContent() {
                 )}
                 Registrar todos
               </button>
+            ) : null}
+            {tracking ? (
+              <Link
+                href="/logistica/mapa"
+                className="inline-flex items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 py-2 text-sm font-medium"
+              >
+                Ver mapa completo
+              </Link>
             ) : null}
             <button
               type="button"
@@ -451,9 +548,11 @@ function LogisticaMapaContent() {
               visitPins={visitPins}
               visits={visits}
               coverageZones={coverageZones}
+              trailByUser={trailByUser}
+              lastPositions={lastPositions}
               selectedId={selectedId}
               onSelect={setSelectedId}
-              pickMode={Boolean(canWrite && assignCustomerId)}
+              pickMode={Boolean(canWrite && assignCustomerId && !tracking)}
               draftPin={draftPin}
               onMapClick={handleMapClick}
               onClearDraft={() => {
@@ -461,9 +560,11 @@ function LogisticaMapaContent() {
                 setLatInput("");
                 setLngInput("");
               }}
-              onDeleteSelected={canWrite ? deleteSelectedGps : undefined}
+              onDeleteSelected={
+                canWrite && !tracking ? deleteSelectedGps : undefined
+              }
               onAssignSelected={
-                canWrite
+                canWrite && !tracking
                   ? (point) => {
                       setAssignCustomerId(point.customerId);
                       setDraftPin({ lat: point.lat, lng: point.lng });
@@ -475,71 +576,142 @@ function LogisticaMapaContent() {
                   : undefined
               }
               deleting={deleting}
-              showList={points.length > 0}
+              showList={false}
               filterMode="full"
+              trackingMode={tracking}
               heightClassName="h-[360px] sm:h-[480px]"
             />
+            <p className="mt-2 text-xs text-[var(--logistica-muted)]">
+              Pins con pedido reciente en ámbar; altas nuevas en verde. Clic en
+              un pin para ver ficha y fotos. Cartera completa:{" "}
+              <Link
+                href="/logistica/establecimientos"
+                className="font-semibold text-[var(--logistica-primary)] underline-offset-2 hover:underline"
+              >
+                Establecimientos
+              </Link>
+              .
+            </p>
           </div>
 
           <aside className="space-y-4 lg:col-span-4">
-            <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--logistica-muted)]">
-                Resumen
-              </p>
-              <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
-                <div>
-                  <dt className="text-[var(--logistica-muted)]">Con GPS</dt>
-                  <dd className="font-heading text-xl font-semibold">
-                    {points.length}
-                  </dd>
+            {!tracking ? <FieldMapLegend compact /> : null}
+            {tracking ? (
+              <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
+                <div className="flex items-center gap-2">
+                  <Radio
+                    className={`size-4 ${
+                      livePos
+                        ? "text-[var(--logistica-cta)]"
+                        : "text-[var(--logistica-muted)]"
+                    }`}
+                  />
+                  <h2 className="font-heading text-base font-semibold">
+                    Señal en vivo
+                  </h2>
                 </div>
-                <div>
-                  <dt className="text-[var(--logistica-muted)]">Sin GPS</dt>
-                  <dd className="font-heading text-xl font-semibold">
-                    {withoutGeo.length}
-                  </dd>
-                </div>
-                <div className="col-span-2">
-                  <dt className="text-[var(--logistica-muted)]">
-                    Check-ins de visita
-                  </dt>
-                  <dd className="font-heading text-xl font-semibold">
-                    {visitPins.length}
-                  </dd>
-                </div>
-              </dl>
-              {bulkProgress ? (
-                <div className="mt-3 space-y-1.5">
-                  <p className="text-xs text-[var(--logistica-muted)]">
-                    Geocodificando {bulkProgress.done}/{bulkProgress.total}:{" "}
-                    <span className="font-medium text-[var(--logistica-ink)]">
-                      {bulkProgress.current}
-                    </span>
-                  </p>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-[var(--logistica-subtle)]">
-                    <div
-                      className="h-full bg-[var(--logistica-cta)] transition-all"
-                      style={{
-                        width: `${Math.round(
-                          (bulkProgress.done / Math.max(bulkProgress.total, 1)) *
-                            100
-                        )}%`,
-                      }}
-                    />
+                <dl className="mt-3 space-y-2.5 text-sm">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[var(--logistica-muted)]">Última señal</dt>
+                    <dd className="font-medium text-[var(--logistica-ink)]">
+                      {signalAge}
+                    </dd>
                   </div>
-                  <p className="text-[11px] text-[var(--logistica-faint)]">
-                    OK {bulkProgress.ok} · fallidos {bulkProgress.failed}
-                  </p>
-                </div>
-              ) : canBulk && withoutGeo.length > 0 ? (
-                <p className="mt-3 text-xs text-[var(--logistica-muted)]">
-                  Usa «Registrar todos» para ubicar los {withoutGeo.length}{" "}
-                  locales sin GPS a partir de su dirección.
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[var(--logistica-muted)]">
+                      Puntos de traza hoy
+                    </dt>
+                    <dd className="font-heading text-lg font-semibold">
+                      {trailPointCount}
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[var(--logistica-muted)]">Visitas hoy</dt>
+                    <dd className="font-heading text-lg font-semibold">
+                      {visits.length}
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[var(--logistica-muted)]">Locales en ruta</dt>
+                    <dd className="font-heading text-lg font-semibold">
+                      {points.length}
+                    </dd>
+                  </div>
+                  {livePos?.accuracyM != null ? (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-[var(--logistica-muted)]">Precisión</dt>
+                      <dd className="text-[var(--logistica-ink)]">
+                        ±{Math.round(livePos.accuracyM)} m
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+                <p className="mt-3 text-[11px] text-[var(--logistica-faint)]">
+                  Actualización automática cada 30 s · fuente app de campo
+                  (opt-in).
                 </p>
-              ) : null}
-            </div>
+              </div>
+            ) : (
+              <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--logistica-muted)]">
+                  Resumen
+                </p>
+                <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                  <div>
+                    <dt className="text-[var(--logistica-muted)]">Con GPS</dt>
+                    <dd className="font-heading text-xl font-semibold">
+                      {points.length}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--logistica-muted)]">Sin GPS</dt>
+                    <dd className="font-heading text-xl font-semibold">
+                      {withoutGeo.length}
+                    </dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="text-[var(--logistica-muted)]">
+                      Check-ins de visita
+                    </dt>
+                    <dd className="font-heading text-xl font-semibold">
+                      {visitPins.length}
+                    </dd>
+                  </div>
+                </dl>
+                {bulkProgress ? (
+                  <div className="mt-3 space-y-1.5">
+                    <p className="text-xs text-[var(--logistica-muted)]">
+                      Geocodificando {bulkProgress.done}/{bulkProgress.total}:{" "}
+                      <span className="font-medium text-[var(--logistica-ink)]">
+                        {bulkProgress.current}
+                      </span>
+                    </p>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--logistica-subtle)]">
+                      <div
+                        className="h-full bg-[var(--logistica-cta)] transition-all"
+                        style={{
+                          width: `${Math.round(
+                            (bulkProgress.done /
+                              Math.max(bulkProgress.total, 1)) *
+                              100
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-[var(--logistica-faint)]">
+                      OK {bulkProgress.ok} · fallidos {bulkProgress.failed}
+                    </p>
+                  </div>
+                ) : canBulk && withoutGeo.length > 0 ? (
+                  <p className="mt-3 text-xs text-[var(--logistica-muted)]">
+                    Usa «Registrar todos» para ubicar los {withoutGeo.length}{" "}
+                    locales sin GPS a partir de su dirección.
+                  </p>
+                ) : null}
+              </div>
+            )}
 
-            {canWrite ? (
+            {canWrite && !tracking ? (
               <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
                 <div className="flex items-center gap-2">
                   <Crosshair className="size-4 text-[var(--logistica-red)]" />

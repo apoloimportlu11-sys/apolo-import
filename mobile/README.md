@@ -8,9 +8,12 @@ Aplicación Android del vendedor. Es independiente del panel Next.js en `Apolos/
 - Capacitor solo para el proyecto Android (`com.apolo.vendedor`).
 - Tailwind 4 con tokens de claro y oscuro. La preferencia queda en `localStorage` (`apolo-vendedor-theme`).
 - Login real con Supabase Auth (email/password). Solo roles `vendor`, `supervisor` o `admin`.
-- Clientes, inicio, mapa y ficha leen la cartera asignada (`customer_assignments` + `default_seller_id`).
+- Clientes / mapa / ficha: `customer_assignments` + locales que el vendedor da de alta.
+- Alta en calle `/clientes/nuevo`: nombre, dirección, GPS y **dos fotos** (fachada + referencia) → RPC `crm_create_my_establishment` + `customer_locations` + Storage `customer-photos`.
+- Visitas: solo paradas de la ruta de hoy (`field_routes` / `field_route_stops`), no inventa pendientes con toda la cartera.
 - Mapa: polígono de `coverage_zones` asignadas + pines solo de cartera/ruta (zona ≠ locales del área).
-- Visitas y pedidos aún no se persisten en Supabase.
+- Opt-in «Compartir ubicación» en inicio: emite `gps_pings` (foreground, throttled) para la traza en logística.
+- Pedidos: `/pedidos/nuevo` persiste `orders` + `order_lines` (marcador `[movil_campo]`); hub `/logistica` muestra feed para alistar.
 - `@capacitor-community/sqlite` está instalado y referenciado. No abre base ni sincroniza.
 - No hay GPS en segundo plano.
 

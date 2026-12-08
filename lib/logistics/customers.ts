@@ -44,6 +44,7 @@
     notes?: string | null;
     document_id?: string | null;
     address?: string | null;
+    photo_url?: string | null;
     sheet_extra?: CrmSheetExtra | null;
     workbook_id?: string | null;
     is_active?: boolean | null;
@@ -187,7 +188,7 @@
   }
 
   const CUSTOMER_SELECT =
-    "id,name,contact_name,phone,email,city,zone,notes,document_id,address,sheet_extra,workbook_id,is_active,default_seller_id,created_at,updated_at";
+    "id,name,contact_name,phone,email,city,zone,notes,document_id,address,photo_url,sheet_extra,workbook_id,is_active,default_seller_id,created_at,updated_at";
 
   function errMessage(error: unknown): string {
     if (!error) return "Error desconocido";
@@ -207,6 +208,7 @@
       workbookId?: string | null;
     }
   ) {
+    const selectLegacy = CUSTOMER_SELECT.replace(",photo_url", "");
     let queryBuilder = supabase
       .from("customers")
       .select(CUSTOMER_SELECT)
@@ -217,7 +219,20 @@
       queryBuilder = queryBuilder.eq("workbook_id", options.workbookId);
     }
 
-    const { data, error } = await queryBuilder;
+    let { data, error } = await queryBuilder;
+    if (error && /photo_url|schema cache|does not exist/i.test(error.message || "")) {
+      let retry = supabase
+        .from("customers")
+        .select(selectLegacy)
+        .order("name", { ascending: true })
+        .limit(options?.limit || 2000);
+      if (options?.workbookId) {
+        retry = retry.eq("workbook_id", options.workbookId);
+      }
+      const second = await retry;
+      data = second.data;
+      error = second.error;
+    }
     if (error) throw error;
     let rows = (data || []) as CrmCustomer[];
 

@@ -18,6 +18,8 @@ const ROUTE_ROLES: { prefix: string; roles: LogisticsRole[] }[] = [
     prefix: "/logistica/establecimientos",
     roles: ["admin", "supervisor", "vendor"],
   },
+  { prefix: "/logistica/pedidos", roles: ["admin", "supervisor", "vendor"] },
+  { prefix: "/logistica/salidas", roles: ["admin", "supervisor", "vendor"] },
   { prefix: "/logistica", roles: ["admin", "supervisor", "vendor"] },
 ];
 

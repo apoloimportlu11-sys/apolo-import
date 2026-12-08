@@ -19,6 +19,7 @@
 - **Zona:** área geográfica (calles / polígono) que el admin/supervisor **designa** para cobertura (“te toca El Tambo”).
 - **Cartera / visitas del día:** establecimientos **concretos** que supervisor/admin asignan.
 - Un vendedor con zona “Tambo” **no** ve automáticamente todos los `customers` de esa zona.
+- En `/logistica/rutas`, “Elegir locales” obliga a marcar un subconjunto (orden de paradas); ya no se cubre la zona entera de un clic.
 - En el mapa de campo, la zona se dibuja como cobertura; los pines de locales son solo los asignados (más los que él cree).
 
 ## Monitoreo en vivo (logística)

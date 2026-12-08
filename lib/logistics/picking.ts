@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   fetchOrderById,
+  resolveDefaultWarehouseId,
   updateOrderStatus,
   type LogisticsOrder,
   type OrderStatus,
@@ -125,10 +126,27 @@ export async function createPickListFromOrder(
 ) {
   const order = await fetchOrderById(supabase, input.orderId);
   if (!order) throw new Error("Pedido no encontrado");
-  if (!order.warehouse_id) throw new Error("El pedido no tiene almacén asignado");
   if (order.pick_list_id) throw new Error("Este pedido ya tiene lista de picking");
   if (order.status === "cancelado" || order.status === "entregado") {
     throw new Error("No se puede preparar un pedido en este estado");
+  }
+
+  let warehouseId = order.warehouse_id || null;
+  if (!warehouseId) {
+    warehouseId = await resolveDefaultWarehouseId(supabase);
+    if (!warehouseId) {
+      throw new Error(
+        "No hay almacén activo. Crea o marca uno por defecto en Admin → Almacenes."
+      );
+    }
+    const { error: whError } = await supabase
+      .from("orders")
+      .update({
+        warehouse_id: warehouseId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", order.id);
+    if (whError) throw whError;
   }
 
   const lines = order.lines || [];
@@ -140,7 +158,7 @@ export async function createPickListFromOrder(
     .insert({
       code,
       order_id: order.id,
-      warehouse_id: order.warehouse_id,
+      warehouse_id: warehouseId,
       status: "abierta",
       assigned_to: input.assignedTo || input.createdBy || null,
       created_by: input.createdBy || null,
@@ -240,6 +258,10 @@ export async function completePickList(
   const pickLines = (lines || []) as PickListLine[];
   if (!pickLines.length) throw new Error("La lista no tiene líneas");
 
+  const order = await fetchOrderById(supabase, pickList.order_id);
+  const clientLabel = order?.client_name?.trim() || "Cliente";
+  const orderCode = order?.code || pickList.order_id;
+
   for (const line of pickLines) {
     const qty = Number(line.qty_picked) || 0;
     if (qty <= 0) continue;
@@ -251,31 +273,55 @@ export async function completePickList(
       productId: line.product_id,
       presentationId: line.presentation_id,
       delta: -qty,
+      // reason estable para filtros de inventario; cliente/pedido van en ref.
       reason: "picking_salida",
       createdBy: input.completedBy || null,
-      refType: "pick_list",
-      refId: pickList.id,
+      refType: "order",
+      refId: orderCode,
     });
   }
 
+  const outboundNote = `Salida inventario → ${clientLabel} (${orderCode})`;
   const { error: completeError } = await supabase
     .from("pick_lists")
     .update({
       status: "completada",
       completed_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
+      notes: [pickList.notes, outboundNote].filter(Boolean).join(" · "),
     })
     .eq("id", pickList.id);
   if (completeError) throw completeError;
 
-  const order = await fetchOrderById(supabase, pickList.order_id);
+  await supabase.from("audit_events").insert({
+    actor_id: input.completedBy || null,
+    action: "picking_salida",
+    entity_type: "pick_list",
+    entity_id: pickList.id,
+    payload: {
+      order_id: pickList.order_id,
+      order_code: orderCode,
+      client_name: clientLabel,
+      customer_id: order?.customer_id || null,
+      warehouse_id: pickList.warehouse_id,
+      lines: pickLines
+        .filter((line) => (Number(line.qty_picked) || 0) > 0)
+        .map((line) => ({
+          product_id: line.product_id,
+          product_name: line.product_name,
+          qty: Number(line.qty_picked) || 0,
+        })),
+    },
+  });
+  // Si audit_events no está disponible, se ignora (el descuento ya ocurrió).
+
   if (order && order.status !== "listo_despacho" && order.status !== "en_ruta" && order.status !== "entregado") {
     await updateOrderStatus(supabase, {
       orderId: order.id,
       fromStatus: order.status as OrderStatus,
       toStatus: "listo_despacho",
       changedBy: input.completedBy || null,
-      note: `Picking ${pickList.code} completado`,
+      note: `Picking ${pickList.code} completado · salida a ${clientLabel}`,
     });
   }
 

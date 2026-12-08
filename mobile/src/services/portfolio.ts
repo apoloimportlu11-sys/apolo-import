@@ -39,47 +39,29 @@ function mapCustomer(row: CustomerRow, lat: number | null, lng: number | null): 
 }
 
 /**
- * Cartera del vendedor autenticado.
- * Une asignaciones + default_seller_id, igual que el panel web.
- * `customers.zone` es solo etiqueta legacy — NO filtrar cartera por cobertura geográfica.
+ * Cartera del vendedor: SOLO `customer_assignments` (asignación explícita del admin).
+ * No lista por cobertura geográfica ni por `customers.zone`.
+ * `default_seller_id` solo no basta — debe existir fila en customer_assignments.
  */
-const customerColumns = 'id,name,contact_name,zone,city,phone,address,document_id,photo_url,is_active,default_seller_id'
-const customerColumnsLegacy = 'id,name,contact_name,zone,city,phone,address,document_id,is_active,default_seller_id'
+const customerColumns =
+  'id,name,contact_name,zone,city,phone,address,document_id,photo_url,is_active,default_seller_id'
+const customerColumnsLegacy =
+  'id,name,contact_name,zone,city,phone,address,document_id,is_active,default_seller_id'
 
 export async function fetchSellerPortfolio(
   supabase: SupabaseClient,
   sellerUserId: string,
 ): Promise<SellerCustomer[]> {
-  const [{ data: assignments, error: assignError }, { data: byDefault, error: defaultError }] =
-    await Promise.all([
-      supabase.from('customer_assignments').select('customer_id').eq('seller_user_id', sellerUserId),
-      supabase
-        .from('customers')
-        .select(customerColumns)
-        .eq('default_seller_id', sellerUserId)
-        .neq('is_active', false),
-    ])
+  const { data: assignments, error: assignError } = await supabase
+    .from('customer_assignments')
+    .select('customer_id')
+    .eq('seller_user_id', sellerUserId)
 
   if (assignError) throw assignError
-  let defaults = byDefault
-  let defaultsError = defaultError
-  if (defaultError && /photo_url|schema cache|does not exist/i.test(defaultError.message)) {
-    const retry = await supabase
-      .from('customers')
-      .select(customerColumnsLegacy)
-      .eq('default_seller_id', sellerUserId)
-      .neq('is_active', false)
-    defaults = retry.data as typeof defaults
-    defaultsError = retry.error
-  }
-  if (defaultsError) throw defaultsError
 
   const ids = new Set<string>()
   for (const row of assignments || []) {
     if (row.customer_id) ids.add(String(row.customer_id))
-  }
-  for (const row of defaults || []) {
-    ids.add(String(row.id))
   }
 
   if (ids.size === 0) return []

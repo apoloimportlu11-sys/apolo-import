@@ -90,6 +90,14 @@
 - **Files affected**: `app/logistica/**`, `components/logistica/**` (evolución futura)
 - **Fases**: 1 monitoreo (hecho) → 2 rutas → 3 cartera → 4 campo vendor aparte → 5 repartidores
 
+## [DEC-015] Orden sprint móvil: alta → pedido+aviso → cartera
+- **Date**: 2026-12-08
+- **Choice**: Bloque móvil en orden: (1) alta con fotos obligatorias → mapa logística; (2) pedido + aviso `/logistica` (opción admin); (3) cartera de la zona. Paso 1 implementado en móvil (`createFieldEstablishment` + `/clientes/nuevo`). Doc: `SPRINT-02-MOVIL-CAMPO.md`.
+- **Reason**: Acuerdo explícito del usuario; captura de locales y pedidos de campo antes de visitas F.1 y reparto.
+- **Alternatives**: M1/M2 primero sin alta; dump automático de locales de la zona.
+- **Trade-offs**: M3 adelantada; M2 después del bloque 1–3.
+- **Files affected**: `mobile/src/features/customers/NewCustomerPage.tsx`, `mobile/src/services/establishment.ts`, `logistica/docs/SPRINT-02-MOVIL-CAMPO.md`
+
 ## [DEC-014] Logística = solo monitoreo; móvil = operación de campo (zona ≠ cartera)
 - **Date**: 2026-12-08
 - **Choice**:

@@ -55,8 +55,15 @@
 - Vitrinas 2026-11-11: vendidos, populares y recomendados en un escenario de tres tarjetas — `components/home/featured-showcase.tsx`
 
 ## Planned
-- Sprint 01 P0 cerrado en código: zonas Z1–Z6 + G0 `gps_pings` (checklists OK). Demo DoD: dibujar Tambo + asignar. Ref `logistica/docs/SPRINT-01-ZONAS-TRAZA.md`
-- Sprint 02: traza GPS en vivo + pedidos/visitas en móvil
+- **Pedidos/salidas en hub logística (2026-12-08)** — sin deep-link a admin: detalle inline en feed, `/logistica/pedidos`, salidas por cliente `/logistica/salidas` + ficha establecimiento; picking anota cliente y `refType=order`; leyenda de colores en mapa. Siguiente: (3) cartera de zona.
+- **Pedido multi-línea + picking almacén (2026-12-08)** — móvil carrito varios productos; `warehouse_id` default al crear; picking auto-asigna almacén si faltaba; ficha establecimientos muestra productos pedidos.
+- **Sprint móvil paso 2 / M1 (2026-12-08)** — pedido campo: móvil `/pedidos/nuevo` → `orders`+líneas con marcador `[movil_campo]`; feed + alerta en `/logistica` (`FieldOrdersFeed`). WHO-24.
+- **Establecimientos UI señales (2026-12-08)** — lista mapa + `/logistica/establecimientos`: miniatura foto, borde/badge verde (alta móvil), ámbar (pedido ≤7d), expandir fachada+referencia. WHO-23.
+- **Sprint móvil paso 1 / M3 (2026-12-08)** — alta establecimiento en móvil: `/clientes/nuevo`, fotos fachada+referencia obligatorias, GPS → `customers` + assignment + `customer_locations` + `customer-photos`. WHO-22.
+- **Sprint móvil plan**: orden 1→2→3 en `logistica/docs/SPRINT-02-MOVIL-CAMPO.md`. Mapa/zona/traza ya resueltos. Reparto después. M2 visitas F.1 después del bloque.
+- Sprint 01 P0 cerrado (commit `bd55731`): zonas Z1–Z6 + G0.
+- Sprint 02 G1–G3 (2026-12-08): opt-in GPS móvil + traza/posición en mapa + «Ver seguimiento» = `/logistica/mapa?vendedor=` (misma capa, panel señal, fitBounds a traza). WHO-21.
+- Tras bloque móvil 1–3: M2 visitas F.1; L1 hub solo monitoreo; R1 reparto (OK explícito).
 - Aplicar `supabase_staff_roles.sql` en el proyecto Supabase
 - Seguir extrayendo UI de `products.tsx` (Sidebar/ProductCard) y resto de admin monolítico
 - Ampliar E2E con credenciales staff (opcional, secrets)

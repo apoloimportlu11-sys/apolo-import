@@ -6,6 +6,7 @@ export type FieldMapFilterState = {
   showEstablishments: boolean;
   showVisits: boolean;
   showCoverageZones: boolean;
+  showTrail: boolean;
   precision: MapPrecisionFilter;
   zone: string;
 };
@@ -14,6 +15,17 @@ export const DEFAULT_MAP_FILTERS: FieldMapFilterState = {
   showEstablishments: true,
   showVisits: true,
   showCoverageZones: true,
+  showTrail: true,
+  precision: "all",
+  zone: "",
+};
+
+/** Seguimiento de un vendedor: traza al frente, zonas de cobertura fuera. */
+export const TRACKING_MAP_FILTERS: FieldMapFilterState = {
+  showEstablishments: true,
+  showVisits: true,
+  showCoverageZones: false,
+  showTrail: true,
   precision: "all",
   zone: "",
 };
@@ -33,6 +45,8 @@ export default function FieldMapFilters({
     visits: number;
     visibleEstablishments: number;
     coverageZones?: number;
+    trailPoints?: number;
+    liveSellers?: number;
   };
   compact?: boolean;
 }) {
@@ -77,6 +91,18 @@ export default function FieldMapFilters({
           Cobertura ({counts.coverageZones ?? 0})
         </label>
       ) : null}
+
+      <label className="inline-flex items-center gap-1.5 rounded-md border border-[var(--logistica-line)] px-2.5 py-1.5 text-xs font-semibold">
+        <input
+          type="checkbox"
+          checked={value.showTrail}
+          onChange={(e) =>
+            onChange({ ...value, showTrail: e.target.checked })
+          }
+          className="accent-[var(--logistica-cta)]"
+        />
+        Traza ({counts.liveSellers ?? 0} en vivo · {counts.trailPoints ?? 0} pts)
+      </label>
 
       {!compact ? (
         <>
