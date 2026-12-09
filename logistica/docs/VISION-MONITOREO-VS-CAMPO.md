@@ -14,12 +14,13 @@
 | Mapa | Recorrido completo del vendedor + locales + zona | Su ruta del día + traza propia |
 | Reparto | Fuera de alcance ahora | Fuera de alcance ahora |
 
-## Zona ≠ cartera
+## Zona ≠ cartera ≠ ruta de hoy
 
-- **Zona:** área geográfica (calles / polígono) que el admin/supervisor **designa** para cobertura (“te toca El Tambo”).
-- **Cartera / visitas del día:** establecimientos **concretos** que supervisor/admin asignan.
+- **Rutas comerciales / zonas:** solo **geometría** (polígono / trazo de recorrido). No asignan locales.
+- **Cartera:** establecimientos **concretos** en `customer_assignments` (UI `/logistica/cartera`).
+- **Ruta de hoy (móvil):** intersección **cartera ∩ polígono(s) de cobertura** del vendedor. Un local de cartera fuera del trazo **no** aparece como parada del día (se informa el conteo excluido).
 - Un vendedor con zona “Tambo” **no** ve automáticamente todos los `customers` de esa zona.
-- En `/logistica/rutas`, “Elegir locales” obliga a marcar un subconjunto (orden de paradas); ya no se cubre la zona entera de un clic.
+- En `/logistica/rutas` ya **no** hay “Elegir locales”; eso era la causa de mezclar Huancayo y Cerro el mismo día.
 - En el mapa de campo, la zona se dibuja como cobertura; los pines de locales son solo los asignados (más los que él cree).
 
 ## Monitoreo en vivo (logística)

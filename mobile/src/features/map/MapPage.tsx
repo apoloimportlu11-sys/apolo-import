@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { Icon } from '../../components/ui/Icon.tsx'
@@ -30,11 +30,17 @@ export function MapPage() {
   const { profile } = useAuth()
   const gps = useGps()
   const { customers } = usePortfolio()
+  const [params] = useSearchParams()
+  const focusCliente = params.get('cliente')
   const [stops, setStops] = useState<RouteStop[]>([])
   const [coverageZones, setCoverageZones] = useState<SellerCoverageZone[]>([])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(focusCliente)
   const mapNode = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
+
+  useEffect(() => {
+    if (focusCliente) setSelectedId(focusCliente)
+  }, [focusCliente])
 
   useEffect(() => {
     const supabase = getSupabase()
@@ -93,7 +99,11 @@ export function MapPage() {
   }, [customers, stops])
 
   const missingStops = stops.filter((stop) => !pins.some((pin) => pin.id === stop.customerId))
-  const selected = pins.find((pin) => pin.id === selectedId) ?? pins[0] ?? null
+  const selected =
+    pins.find((pin) => pin.id === selectedId) ??
+    (focusCliente ? pins.find((pin) => pin.id === focusCliente) : null) ??
+    pins[0] ??
+    null
   const coverageLabel =
     coverageZones.length === 0
       ? null
@@ -165,7 +175,10 @@ export function MapPage() {
       }).addTo(layer)
       bounds.extend([gps.position.lat, gps.position.lng])
     }
-    if (pins.length === 0 && !coverageZones.length && gps.position) {
+    const focusPin = selectedId ? pins.find((p) => p.id === selectedId) : null
+    if (focusPin) {
+      map.setView([focusPin.lat, focusPin.lng], 16)
+    } else if (pins.length === 0 && !coverageZones.length && gps.position) {
       map.setView([gps.position.lat, gps.position.lng], 15)
     } else if (pins.length === 1 && coverageZones.length === 0) {
       map.setView(bounds.getCenter(), 15)
@@ -176,7 +189,7 @@ export function MapPage() {
     return () => {
       layer.remove()
     }
-  }, [pins, gps.position, coverageZones])
+  }, [pins, gps.position, coverageZones, selectedId])
 
   return (
     <section className="ap-screen">
@@ -213,18 +226,30 @@ export function MapPage() {
               <p className="ap-map-sheet-sub">{selected.address || 'Sin dirección'}</p>
             </div>
           </div>
-          <div className="ap-map-actions">
-            <a
+          <div className="ap-map-actions" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <Link
               className="ap-btn ap-btn-primary ap-btn-sm"
-              href={`https://www.google.com/maps/dir/?api=1&destination=${selected.lat},${selected.lng}`}
-              target="_blank"
-              rel="noreferrer"
+              to={`/mapa/navegar?cliente=${encodeURIComponent(selected.id)}`}
             >
               <Icon name="navigation" className="od-icon i-16" /> Navegar
-            </a>
+            </Link>
+            <Link
+              className="ap-btn ap-btn-primary ap-btn-sm"
+              to={`/visitas/nueva?cliente=${encodeURIComponent(selected.id)}`}
+            >
+              <Icon name="check" className="od-icon i-16" /> Registrar
+            </Link>
             <Link className="ap-btn ap-btn-secondary ap-btn-sm" to={`/clientes/${selected.id}`}>
               Ver ficha
             </Link>
+            <a
+              className="ap-btn ap-btn-secondary ap-btn-sm"
+              href={`https://www.google.com/maps/dir/?api=1&destination=${selected.lat},${selected.lng}&travelmode=driving`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Google Maps
+            </a>
           </div>
         </article>
       ) : (

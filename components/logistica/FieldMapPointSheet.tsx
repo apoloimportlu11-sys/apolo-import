@@ -136,11 +136,11 @@ export default function FieldMapPointSheet({
           Ficha
         </Link>
         <Link
-          href={`/logistica/visitas?customer=${encodeURIComponent(point.customerId)}`}
+          href="/logistica/visitas"
           className="inline-flex items-center gap-1.5 rounded-md bg-[var(--logistica-cta)] px-2.5 py-1.5 text-xs font-semibold text-[var(--logistica-on-cta)]"
         >
           <ClipboardCheck className="size-3.5" />
-          Registrar visita
+          Ver visitas
         </Link>
         {onAssign ? (
           <button

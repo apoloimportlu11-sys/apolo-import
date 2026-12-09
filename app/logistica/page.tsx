@@ -251,9 +251,9 @@ export default function LogisticaDashboardPage() {
             </span>
           </div>
           <p className="mt-1 max-w-xl text-sm text-[var(--logistica-muted)]">
-            Supervisa visitas reportadas, cobertura de locales y desempeño por
-            vendedor. Las rutas del día se designan en Rutas comerciales. La
-            cartera de establecimientos sigue en la fase siguiente.
+            Centro de monitoreo: mapa vivo, pedidos de campo, salidas y cartera
+            asignada. La operación de calle (check-in, fotos) ocurre en la app
+            móvil; aquí se supervisa y se designa.
           </p>
           {!roleLoading && logisticsRole ? (
             <p className="mt-2 text-xs text-[var(--logistica-faint)]">
@@ -272,19 +272,25 @@ export default function LogisticaDashboardPage() {
             Actualizar
           </button>
           <Link
-            href="/logistica/visitas"
+            href="/logistica/mapa"
             className="inline-flex items-center gap-2 rounded-md bg-[var(--logistica-cta)] px-4 py-2 text-sm font-semibold text-[var(--logistica-on-cta)] hover:opacity-90"
           >
-            Revisar visitas
+            Mapa en vivo
           </Link>
           <Link
-            href="/logistica/mapa"
+            href="/logistica/pedidos"
             className="inline-flex items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 py-2 text-sm font-medium"
           >
-            Mapa
+            Pedidos
           </Link>
           {isManager ? (
             <>
+              <Link
+                href="/logistica/cartera"
+                className="inline-flex items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 py-2 text-sm font-medium"
+              >
+                Cartera
+              </Link>
               <Link
                 href="/logistica/rutas"
                 className="inline-flex items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 py-2 text-sm font-medium"
@@ -292,13 +298,19 @@ export default function LogisticaDashboardPage() {
                 Rutas
               </Link>
               <Link
-                href="/logistica/vendedores"
+                href="/logistica/reparto"
                 className="inline-flex items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 py-2 text-sm font-medium"
               >
-                Vendedores
+                Reparto
               </Link>
             </>
           ) : null}
+          <Link
+            href="/logistica/visitas"
+            className="inline-flex items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 py-2 text-sm font-medium"
+          >
+            Visitas
+          </Link>
         </div>
       </section>
 

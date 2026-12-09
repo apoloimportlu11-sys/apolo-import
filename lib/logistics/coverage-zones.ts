@@ -219,6 +219,125 @@ export async function updateCoverageZone(
   return data as CoverageZone;
 }
 
+/** Zonas activas asignadas a un vendedor (para filtrar cartera). */
+export async function fetchSellerActiveCoverageZones(
+  supabase: SupabaseClient,
+  sellerUserId: string
+): Promise<CoverageZone[]> {
+  if (!sellerUserId) return [];
+  const { data: assigns, error: assignError } = await supabase
+    .from("coverage_zone_assignments")
+    .select("zone_id")
+    .eq("user_id", sellerUserId);
+  if (assignError) {
+    if (isLogisticsSchemaMissing(assignError)) return [];
+    throw assignError;
+  }
+  const zoneIds = [
+    ...new Set((assigns || []).map((row) => String(row.zone_id)).filter(Boolean)),
+  ];
+  if (!zoneIds.length) return [];
+  const { data: zones, error } = await supabase
+    .from("coverage_zones")
+    .select(
+      "id,name,description,geojson,team_id,is_active,created_by,created_at,updated_at"
+    )
+    .in("id", zoneIds)
+    .eq("is_active", true)
+    .order("name");
+  if (error) {
+    if (isLogisticsSchemaMissing(error)) return [];
+    throw error;
+  }
+  return (zones || []) as CoverageZone[];
+}
+
+/**
+ * Establecimientos con GPS para orientar el trazado de polígonos.
+ * No es cartera: son todos los locales activos con coordenadas.
+ */
+export type CoverageMapEstablishment = {
+  customerId: string;
+  name: string;
+  zone: string | null;
+  lat: number;
+  lng: number;
+};
+
+export async function fetchCoverageMapEstablishments(
+  supabase: SupabaseClient,
+  options?: { limit?: number }
+): Promise<CoverageMapEstablishment[]> {
+  const limit = options?.limit ?? 3000;
+  const { data: locations, error: locError } = await supabase
+    .from("customer_locations")
+    .select("customer_id,lat,lng,is_primary")
+    .not("lat", "is", null)
+    .not("lng", "is", null)
+    .limit(limit);
+
+  if (locError) {
+    if (isLogisticsSchemaMissing(locError)) return [];
+    throw locError;
+  }
+
+  const byCustomer = new Map<string, { lat: number; lng: number }>();
+  for (const row of locations || []) {
+    const id = String(row.customer_id || "");
+    const lat = Number(row.lat);
+    const lng = Number(row.lng);
+    if (!id || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const current = byCustomer.get(id);
+    if (!current || row.is_primary) {
+      byCustomer.set(id, { lat, lng });
+    }
+  }
+
+  const ids = [...byCustomer.keys()];
+  if (!ids.length) return [];
+
+  // PostgREST limita IN; lotes de 200
+  const customers: Array<{
+    id: string;
+    name: string | null;
+    zone: string | null;
+    is_active: boolean | null;
+  }> = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200);
+    const { data, error } = await supabase
+      .from("customers")
+      .select("id,name,zone,is_active")
+      .in("id", chunk);
+    if (error) {
+      if (isLogisticsSchemaMissing(error)) return [];
+      throw error;
+    }
+    customers.push(...((data || []) as typeof customers));
+  }
+
+  const out: CoverageMapEstablishment[] = [];
+  for (const customer of customers) {
+    if (customer.is_active === false) continue;
+    const geo = byCustomer.get(String(customer.id));
+    if (!geo) continue;
+    out.push({
+      customerId: String(customer.id),
+      name: String(customer.name || "Sin nombre"),
+      zone: customer.zone ? String(customer.zone) : null,
+      lat: geo.lat,
+      lng: geo.lng,
+    });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, "es"));
+  return out;
+}
+
+/**
+ * Borra la zona de verdad (DELETE). Las filas de
+ * `coverage_zone_assignments` caen por ON DELETE CASCADE.
+ * No toca `customer_assignments` (cartera).
+ */
 export async function deleteCoverageZone(
   supabase: SupabaseClient,
   zoneId: string

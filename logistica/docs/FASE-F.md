@@ -15,7 +15,7 @@
 - Evidencias foto (máx. 5, 5 MB, signed URLs)
 - Lib: `lib/logistics/visit-ops.ts`
 
-**Fuera de F.1:** sync móvil completo (F.2).
+**F.2 / M2 (2026-12-09):** móvil crea visita con check-in GPS, checkout al cerrar, evidencias foto, historial real en `/historial` y visitas de hoy en `/visitas`. Lib: `mobile/src/services/visits.ts`.
 
 ## Cómo aplicar
 

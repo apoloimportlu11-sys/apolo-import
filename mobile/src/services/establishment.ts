@@ -1,5 +1,4 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { markStopVisited } from './fieldRoute.ts'
 
 export async function fileToJpeg(file: File) {
   const bitmap = await createImageBitmap(file)
@@ -232,17 +231,6 @@ export async function saveCustomerCard(
   })
 }
 
-function currentCheckin() {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) return Promise.resolve(null)
-  return new Promise<{ lat: number; lng: number } | null>((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
-    )
-  })
-}
-
 export async function recordVisit(
   supabase: SupabaseClient,
   input: {
@@ -253,16 +241,6 @@ export async function recordVisit(
     markVisited: boolean
   },
 ) {
-  const position = await currentCheckin()
-  const { error } = await supabase.from('sales_visits').insert({
-    customer_id: input.customerId,
-    seller_user_id: input.sellerId,
-    outcome: input.outcome,
-    notes: input.notes || null,
-    visited_at: new Date().toISOString(),
-    checkin_lat: position?.lat ?? null,
-    checkin_lng: position?.lng ?? null,
-  })
-  if (error) throw error
-  if (input.markVisited) await markStopVisited(supabase, input.sellerId, input.customerId)
+  const { createFieldVisit } = await import('./visits.ts')
+  await createFieldVisit(supabase, input)
 }

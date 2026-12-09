@@ -8,7 +8,7 @@ export type OfflineStoreStatus = {
 
 /**
  * El plugin queda referenciado para Android.
- * No abre conexión ni copia datos: la sincronización offline no está hecha.
+ * Offline de visitas/evidencias usa IndexedDB (`offlineQueue.ts`), no SQLite.
  */
 export function prepareOfflineStore(): OfflineStoreStatus {
   const pluginInstalled = typeof CapacitorSQLite.createConnection === 'function'

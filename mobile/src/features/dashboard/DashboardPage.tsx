@@ -231,29 +231,64 @@ export function DashboardPage() {
           </div>
           <p className="ap-empty-title">Sin ruta de hoy</p>
           <p className="ap-empty-text">
-            El administrador debe designar la ruta en Logística, Rutas. Tu cartera sigue en Clientes.
+            Necesitas cartera asignada y un polígono de cobertura. Locales fuera del trazo no entran en la ruta de hoy.
+          </p>
+        </div>
+      ) : stops.length === 0 ? (
+        <div className="ap-empty">
+          <div className="ap-empty-icon">
+            <Icon name="map" className="od-icon i-22" />
+          </div>
+          <p className="ap-empty-title">
+            {route.missingCoverage
+              ? 'Sin cobertura geográfica'
+              : route.portfolioCount === 0
+                ? 'Sin locales en cartera'
+                : route.excludedNoCoords === route.portfolioCount
+                  ? 'Cartera sin GPS'
+                  : 'Ningún local de cartera en el trazo'}
+          </p>
+          <p className="ap-empty-text">
+            {route.notes ||
+              'La ruta de hoy es cartera ∩ zona. Asigna locales en Cartera y dibuja un polígono que los cubra.'}
           </p>
         </div>
       ) : (
         <div className="ap-list">
-          {stops.map((stop) => (
-            <Link key={stop.id} className="ap-listrow" to={`/clientes/${stop.customerId}`}>
-              <span className="ap-time">
-                <strong>{String(stop.sequence).padStart(2, '0')}</strong>
-                <small>PARADA</small>
-              </span>
-              <span className="ap-list-main ap-fill">
-                <span className="ap-list-title">{stop.name}</span>
-                <span className="ap-list-sub">{stop.address || 'Sin dirección'}</span>
-              </span>
-              <span className={`ap-status ${stop.status === 'visitado' ? 'ok' : stop.status === 'fallido' ? 'danger' : 'pending'}`}>
-                {STOP_LABEL[stop.status] || stop.status}
-              </span>
-              <span className="ap-chev">
-                <Icon name="chevronRight" className="od-icon i-18" />
-              </span>
-            </Link>
-          ))}
+          {route.excludedOutsideZone > 0 ? (
+            <p className="ap-list-sub" style={{ marginBottom: 8 }}>
+              {route.excludedOutsideZone} de tu cartera quedan fuera del trazo de hoy y no
+              aparecen aquí.
+            </p>
+          ) : null}
+          {stops.map((stop) => {
+            const pin = customers.find((c) => c.id === stop.customerId)
+            const mapTo =
+              pin?.lat != null && pin?.lng != null
+                ? `/mapa?cliente=${encodeURIComponent(stop.customerId)}`
+                : `/clientes/${stop.customerId}`
+            return (
+              <Link key={stop.id} className="ap-listrow" to={mapTo}>
+                <span className="ap-time">
+                  <strong>{String(stop.sequence).padStart(2, '0')}</strong>
+                  <small>PARADA</small>
+                </span>
+                <span className="ap-list-main ap-fill">
+                  <span className="ap-list-title">{stop.name}</span>
+                  <span className="ap-list-sub">
+                    {stop.address || 'Sin dirección'}
+                    {pin?.lat != null ? ' · ver en mapa' : ''}
+                  </span>
+                </span>
+                <span className={`ap-status ${stop.status === 'visitado' ? 'ok' : stop.status === 'fallido' ? 'danger' : 'pending'}`}>
+                  {STOP_LABEL[stop.status] || stop.status}
+                </span>
+                <span className="ap-chev">
+                  <Icon name="chevronRight" className="od-icon i-18" />
+                </span>
+              </Link>
+            )
+          })}
         </div>
       )}
     </section>

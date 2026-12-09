@@ -113,6 +113,27 @@ export function CustomerProfilePage() {
         </div>
       </header>
 
+      {customer.lat != null && customer.lng != null ? (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
+          <Link
+            className="ap-btn ap-btn-primary ap-btn-sm"
+            to={`/mapa?cliente=${encodeURIComponent(customer.id)}`}
+          >
+            Ver en mapa
+          </Link>
+          <Link
+            className="ap-btn ap-btn-secondary ap-btn-sm"
+            to={`/mapa/navegar?cliente=${encodeURIComponent(customer.id)}`}
+          >
+            Navegar
+          </Link>
+        </div>
+      ) : (
+        <p className="ap-sub" style={{ marginBottom: 12 }}>
+          Este local no tiene GPS; no se puede abrir en el mapa.
+        </p>
+      )}
+
       <form className="ap-stack-12" onSubmit={onSubmit}>
         {photo ? (
           <img src={photo} alt="" style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 16 }} />

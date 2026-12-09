@@ -4,16 +4,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  BriefcaseBusiness,
   ClipboardCheck,
   LayoutDashboard,
   Map,
   MapPinned,
   Menu,
-  Network,
   Package,
   PackageMinus,
   Route,
   Store,
+  Truck,
   Users,
 } from "lucide-react";
 import type { LogisticsRole } from "@/lib/logistics-access";
@@ -30,12 +31,14 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/logistica", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/logistica/mapa", label: "Mapa en vivo", icon: MapPinned },
   { href: "/logistica/vendedores", label: "Vendedores", icon: Users },
-  { href: "/logistica/equipos", label: "Equipos", icon: Network },
+  { href: "/logistica/cartera", label: "Cartera", icon: BriefcaseBusiness },
+  // Fase C pausada: /logistica/equipos existe pero no se muestra en nav.
   { href: "/logistica/zonas", label: "Zonas", icon: Map },
   { href: "/logistica/establecimientos", label: "Establecimientos", icon: Store },
   { href: "/logistica/pedidos", label: "Pedidos de campo", icon: Package },
   { href: "/logistica/salidas", label: "Salidas", icon: PackageMinus },
   { href: "/logistica/rutas", label: "Rutas comerciales", icon: Route },
+  { href: "/logistica/reparto", label: "Reparto", icon: Truck },
   { href: "/logistica/visitas", label: "Visitas", icon: ClipboardCheck },
   { href: "/logistica/reportes", label: "Reportes y estadísticas", icon: BarChart3 },
 ];

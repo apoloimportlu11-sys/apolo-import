@@ -10,6 +10,7 @@ import {
 import {
   latLngsFromGeoJson,
   type CoverageGeoJson,
+  type CoverageMapEstablishment,
   type CoverageZone,
 } from "@/lib/logistics/coverage-zones";
 
@@ -20,6 +21,9 @@ type Props = {
   selectedZoneId?: string | null;
   draftPoints: DraftPoint[];
   drawMode: boolean;
+  /** Locales con GPS (referencia al trazar). Estilo distinto a cartera. */
+  establishments?: CoverageMapEstablishment[];
+  showEstablishments?: boolean;
   onMapClick?: (lat: number, lng: number) => void;
   heightClassName?: string;
 };
@@ -59,6 +63,20 @@ function vertexIcon() {
   });
 }
 
+/** Pin de establecimiento: grafito, no rojo de cartera/parada. */
+function establishmentIcon() {
+  return L.divIcon({
+    className: "coverage-est-pin",
+    html: `<span style="
+      display:block;width:10px;height:10px;border-radius:9999px;
+      border:2px solid #171A20;background:#FFD000;
+      box-shadow:0 1px 2px rgba(0,0,0,.28);
+    "></span>`,
+    iconSize: [10, 10],
+    iconAnchor: [5, 5],
+  });
+}
+
 function polygonLayer(
   geojson: CoverageGeoJson | null | undefined,
   style: L.PathOptions
@@ -76,6 +94,8 @@ export default function CoverageZoneDrawMap({
   selectedZoneId = null,
   draftPoints,
   drawMode,
+  establishments = [],
+  showEstablishments = false,
   onMapClick,
   heightClassName = "h-[360px] sm:h-[480px]",
 }: Props) {
@@ -83,8 +103,10 @@ export default function CoverageZoneDrawMap({
   const mapRef = useRef<L.Map | null>(null);
   const zonesLayerRef = useRef<L.LayerGroup | null>(null);
   const draftLayerRef = useRef<L.LayerGroup | null>(null);
+  const estLayerRef = useRef<L.LayerGroup | null>(null);
   const onMapClickRef = useRef(onMapClick);
   const didFitRef = useRef(false);
+  const didFitEstRef = useRef(false);
 
   useEffect(() => {
     onMapClickRef.current = onMapClick;
@@ -100,6 +122,13 @@ export default function CoverageZoneDrawMap({
   const draftKey = useMemo(
     () => draftPoints.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join("|"),
     [draftPoints]
+  );
+  const estKey = useMemo(
+    () =>
+      showEstablishments
+        ? establishments.map((e) => `${e.customerId}:${e.lat}:${e.lng}`).join("|")
+        : "off",
+    [establishments, showEstablishments]
   );
 
   useEffect(() => {
@@ -120,10 +149,12 @@ export default function CoverageZoneDrawMap({
     }).addTo(map);
 
     const zonesLayer = L.layerGroup().addTo(map);
+    const estLayer = L.layerGroup().addTo(map);
     const draftLayer = L.layerGroup().addTo(map);
 
     mapRef.current = map;
     zonesLayerRef.current = zonesLayer;
+    estLayerRef.current = estLayer;
     draftLayerRef.current = draftLayer;
 
     map.on("click", (event: L.LeafletMouseEvent) => {
@@ -140,8 +171,10 @@ export default function CoverageZoneDrawMap({
       map.remove();
       mapRef.current = null;
       zonesLayerRef.current = null;
+      estLayerRef.current = null;
       draftLayerRef.current = null;
       didFitRef.current = false;
+      didFitEstRef.current = false;
     };
   }, []);
 
@@ -149,6 +182,7 @@ export default function CoverageZoneDrawMap({
     const map = mapRef.current;
     if (!map) return;
     map.getContainer().style.cursor = drawMode ? "crosshair" : "";
+    if (!drawMode) didFitEstRef.current = false;
   }, [drawMode]);
 
   useEffect(() => {
@@ -172,14 +206,63 @@ export default function CoverageZoneDrawMap({
       }
     }
 
-    if (!didFitRef.current && bounds.length >= 2 && draftPoints.length === 0) {
+    // Si hay establecimientos visibles, el fit lo hace la capa de pines.
+    if (
+      !didFitRef.current &&
+      !showEstablishments &&
+      bounds.length >= 2 &&
+      draftPoints.length === 0
+    ) {
       map.fitBounds(L.latLngBounds(bounds), {
         padding: [36, 36],
         maxZoom: 14,
       });
       didFitRef.current = true;
     }
-  }, [zones, zonesKey, selectedZoneId, draftPoints.length]);
+  }, [zones, zonesKey, selectedZoneId, draftPoints.length, showEstablishments]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const estLayer = estLayerRef.current;
+    if (!map || !estLayer) return;
+    estLayer.clearLayers();
+
+    if (!showEstablishments || establishments.length === 0) return;
+
+    const bounds: L.LatLngExpression[] = [];
+    for (const est of establishments) {
+      const marker = L.marker([est.lat, est.lng], {
+        icon: establishmentIcon(),
+        interactive: true,
+        keyboard: false,
+      });
+      marker.bindTooltip(
+        `<strong>${escapeHtml(est.name)}</strong>${
+          est.zone ? `<br/><span style="opacity:.8">${escapeHtml(est.zone)}</span>` : ""
+        }`,
+        { direction: "top", sticky: true }
+      );
+      // Evitar que el click del pin agregue vértice
+      marker.on("click", (event) => {
+        L.DomEvent.stopPropagation(event);
+      });
+      estLayer.addLayer(marker);
+      bounds.push([est.lat, est.lng]);
+    }
+
+    if (
+      showEstablishments &&
+      !didFitEstRef.current &&
+      bounds.length > 0 &&
+      draftPoints.length === 0
+    ) {
+      map.fitBounds(L.latLngBounds(bounds), {
+        padding: [40, 40],
+        maxZoom: 15,
+      });
+      didFitEstRef.current = true;
+    }
+  }, [establishments, estKey, showEstablishments, draftPoints.length]);
 
   useEffect(() => {
     const draftLayer = draftLayerRef.current;
@@ -224,4 +307,12 @@ export default function CoverageZoneDrawMap({
       aria-label="Mapa para dibujar zonas de cobertura"
     />
   );
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }

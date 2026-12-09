@@ -1,13 +1,11 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import {
   CheckCircle2,
   ExternalLink,
   LogOut,
-  Pencil,
-  Plus,
   RefreshCw,
   XCircle,
 } from "lucide-react";
@@ -19,28 +17,32 @@ import {
   FieldError,
   FieldLoading,
 } from "@/components/logistica/FieldState";
-import FieldVisitForm from "@/components/logistica/FieldVisitForm";
 import VisitEvidencePanel from "@/components/logistica/VisitEvidencePanel";
 import {
   VISIT_OUTCOME_LABELS,
-  fetchFieldEstablishments,
   fetchFieldVisits,
   isLogisticsSchemaMissing,
   mapsUrl,
   type SalesVisit,
 } from "@/lib/logistics/field-read";
-import {
-  createSalesVisit,
-  readBrowserPosition,
-  updateSalesVisit,
-  type CrmCustomer,
-} from "@/lib/logistics/customers";
+import { readBrowserPosition } from "@/lib/logistics/customers";
 import {
   VISIT_VALIDATION_LABELS,
+  attachPresenceToVisits,
   checkoutSalesVisit,
   validateSalesVisit,
 } from "@/lib/logistics/visit-ops";
+import {
+  presenceBadgeClass,
+  type VisitPresenceStatus,
+} from "@/lib/logistics/visit-presence";
 import { isLogisticsRole } from "@/lib/logistics-access";
+
+type VisitListRow = SalesVisit & {
+  presenceStatus?: VisitPresenceStatus;
+  presenceLabel?: string;
+  distanceMeters?: number | null;
+};
 
 function formatWhen(iso: string) {
   try {
@@ -55,44 +57,27 @@ function formatWhen(iso: string) {
 
 function LogisticaVisitasContent() {
   const supabase = useMemo(() => createBrowserSupabase(), []);
-  const searchParams = useSearchParams();
   const { role, userId, loading: roleLoading } = useAdminRole();
   const canOperate = isLogisticsRole(role);
 
-  const [visits, setVisits] = useState<SalesVisit[]>([]);
-  const [customers, setCustomers] = useState<CrmCustomer[]>([]);
+  const [visits, setVisits] = useState<VisitListRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [schemaMissing, setSchemaMissing] = useState(false);
-
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<SalesVisit | null>(null);
-  const [presetCustomerId, setPresetCustomerId] = useState(
-    () => searchParams.get("customer") || ""
-  );
-
-  useEffect(() => {
-    const fromUrl = searchParams.get("customer");
-    if (fromUrl) {
-      setPresetCustomerId(fromUrl);
-      setEditing(null);
-      setFormOpen(true);
-    }
-  }, [searchParams]);
 
   const load = useCallback(async () => {
     if (roleLoading) return;
     setLoading(true);
     setError(null);
     try {
-      const scope = { role, userId };
-      const [visitRows, customerRows] = await Promise.all([
-        fetchFieldVisits(supabase, scope, { limit: 200 }),
-        fetchFieldEstablishments(supabase, scope),
-      ]);
-      setVisits(visitRows);
-      setCustomers(customerRows);
+      const visitRows = await fetchFieldVisits(
+        supabase,
+        { role, userId },
+        { limit: 200 }
+      );
+      const withPresence = await attachPresenceToVisits(supabase, visitRows);
+      setVisits(withPresence);
       setSchemaMissing(false);
     } catch (e: unknown) {
       const err = e as { message?: string };
@@ -102,7 +87,6 @@ function LogisticaVisitasContent() {
       ) {
         setSchemaMissing(true);
         setVisits([]);
-        setCustomers([]);
       } else {
         setError(err.message || "No se pudieron cargar las visitas");
       }
@@ -115,24 +99,7 @@ function LogisticaVisitasContent() {
     void load();
   }, [load]);
 
-  function openCreate() {
-    setEditing(null);
-    setPresetCustomerId(searchParams.get("customer") || customers[0]?.id || "");
-    setFormOpen(true);
-  }
-
-  function openEdit(visit: SalesVisit) {
-    setEditing(visit);
-    setPresetCustomerId(visit.customer_id);
-    setFormOpen(true);
-  }
-
-  function closeForm() {
-    setFormOpen(false);
-    setEditing(null);
-  }
-
-  function canEditVisit(visit: SalesVisit) {
+  function canSuperviseVisit(visit: SalesVisit) {
     if (!canOperate || !userId) return false;
     if (role === "admin" || role === "supervisor") return true;
     return visit.seller_user_id === userId;
@@ -144,7 +111,7 @@ function LogisticaVisitasContent() {
   }
 
   async function handleCheckout(visit: SalesVisit) {
-    if (!canEditVisit(visit)) return;
+    if (!canSuperviseVisit(visit)) return;
     setSaving(true);
     try {
       let lat: number | null = null;
@@ -187,61 +154,11 @@ function LogisticaVisitasContent() {
     }
   }
 
-  async function handleSubmit(values: {
-    customer_id: string;
-    outcome: SalesVisit["outcome"];
-    notes: string | null;
-    checkin_lat: number | null;
-    checkin_lng: number | null;
-  }) {
-    if (!canOperate || !userId) {
-      toast.error("Sesión no válida para registrar visita");
-      return;
-    }
-    setSaving(true);
-    try {
-      if (editing) {
-        await updateSalesVisit(supabase, editing.id, {
-          outcome: values.outcome,
-          notes: values.notes,
-          checkin_lat: values.checkin_lat,
-          checkin_lng: values.checkin_lng,
-        });
-        toast.success("Visita actualizada");
-      } else {
-        await createSalesVisit(supabase, {
-          customer_id: values.customer_id,
-          seller_user_id: userId,
-          outcome: values.outcome,
-          notes: values.notes,
-          checkin_lat: values.checkin_lat,
-          checkin_lng: values.checkin_lng,
-        });
-        toast.success("Visita registrada");
-      }
-      closeForm();
-      await load();
-    } catch (e: unknown) {
-      const err = e as { message?: string };
-      if (
-        isLogisticsSchemaMissing(err) ||
-        /sales_visits/i.test(err.message || "")
-      ) {
-        setSchemaMissing(true);
-        toast.error("Tabla de visitas no disponible");
-      } else {
-        toast.error(err.message || "No se pudo guardar la visita");
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <header className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--logistica-accent)]">
-          Operación · sales_visits
+          Monitoreo · sales_visits
         </p>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -249,43 +166,20 @@ function LogisticaVisitasContent() {
               Visitas
             </h1>
             <p className="mt-1 text-sm text-[var(--logistica-muted)]">
-              Check-in/checkout, evidencias fotográficas y validación del supervisor.
+              Supervisión: checkout, evidencias y validación. El check-in de
+              calle se registra en la app móvil.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="inline-flex items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 py-2 text-sm font-medium"
-            >
-              <RefreshCw className="size-4" />
-              Actualizar
-            </button>
-            {canOperate && !schemaMissing ? (
-              <button
-                type="button"
-                onClick={openCreate}
-                className="inline-flex items-center gap-2 rounded-md bg-[var(--logistica-cta)] px-3 py-2 text-sm font-semibold text-[var(--logistica-on-cta)]"
-              >
-                <Plus className="size-4" />
-                Nueva visita
-              </button>
-            ) : null}
-          </div>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 py-2 text-sm font-medium"
+          >
+            <RefreshCw className="size-4" />
+            Actualizar
+          </button>
         </div>
       </header>
-
-      {formOpen && canOperate && !schemaMissing ? (
-        <FieldVisitForm
-          mode={editing ? "edit" : "create"}
-          customers={customers}
-          initialVisit={editing}
-          initialCustomerId={presetCustomerId}
-          saving={saving}
-          onCancel={closeForm}
-          onSubmit={handleSubmit}
-        />
-      ) : null}
 
       {!loading && !error && !schemaMissing ? (
         <p className="text-xs text-[var(--logistica-muted)]">
@@ -306,11 +200,7 @@ function LogisticaVisitasContent() {
       ) : visits.length === 0 ? (
         <FieldEmpty
           title="Sin visitas registradas"
-          description={
-            role === "vendor"
-              ? "Aún no tienes visitas. Usa «Nueva visita» para registrar tu primer check-in."
-              : "No hay filas en `sales_visits`. Registra la primera desde el botón superior."
-          }
+          description="Cuando el vendedor registre visitas en el móvil, aparecen aquí para validar."
         />
       ) : (
         <ul className="space-y-3">
@@ -320,7 +210,7 @@ function LogisticaVisitasContent() {
               typeof visit.checkin_lng === "number" &&
               Number.isFinite(visit.checkin_lat) &&
               Number.isFinite(visit.checkin_lng);
-            const editable = canEditVisit(visit);
+            const supervise = canSuperviseVisit(visit);
             return (
               <li
                 key={visit.id}
@@ -353,16 +243,22 @@ function LogisticaVisitasContent() {
                         {VISIT_VALIDATION_LABELS[visit.validation_status]}
                       </span>
                     ) : null}
-                    {editable ? (
-                      <button
-                        type="button"
-                        onClick={() => openEdit(visit)}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--logistica-line)] px-2 py-1 text-xs font-semibold"
+                    {visit.presenceStatus && visit.presenceLabel ? (
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${presenceBadgeClass(visit.presenceStatus)}`}
                       >
-                        <Pencil className="size-3.5" />
-                        Editar
-                      </button>
+                        {visit.presenceLabel}
+                        {visit.distanceMeters != null
+                          ? ` · ${visit.distanceMeters} m`
+                          : ""}
+                      </span>
                     ) : null}
+                    <Link
+                      href={`/logistica/visitas/${visit.id}`}
+                      className="text-xs font-semibold text-[var(--logistica-red)] hover:underline"
+                    >
+                      Ver ficha
+                    </Link>
                   </div>
                 </div>
                 {visit.notes ? (
@@ -388,7 +284,7 @@ function LogisticaVisitasContent() {
                     <span className="text-[var(--logistica-muted)]">
                       Checkout {formatWhen(visit.checkout_at)}
                     </span>
-                  ) : editable ? (
+                  ) : supervise ? (
                     <button
                       type="button"
                       disabled={saving}
@@ -428,7 +324,7 @@ function LogisticaVisitasContent() {
                     supabase={supabase}
                     visitId={visit.id}
                     userId={userId}
-                    canUpload={editable}
+                    canUpload={false}
                     evidenceCount={visit.evidence_count}
                     onChanged={() => void load()}
                   />

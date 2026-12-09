@@ -120,7 +120,7 @@ export function CustomersPage() {
           title={customers.length === 0 ? 'Sin cartera' : 'Sin resultados'}
           body={
             customers.length === 0
-              ? 'Aún no tienes locales asignados. Puedes registrar uno nuevo en calle (con fotos y GPS).'
+              ? 'Sin locales en customer_assignments. La cobertura geográfica no agrega clientes sola: el admin asigna en Logística → Cartera, o das de alta uno en calle.'
               : 'Prueba con otro nombre o quita los filtros.'
           }
           action={
@@ -138,21 +138,53 @@ export function CustomersPage() {
               <p className="ap-eyebrow" style={{ margin: '14px 2px 8px' }}>
                 {zone} · {rows.length}
               </p>
-              {rows.map((customer) => (
-                <Link key={customer.id} className="ap-listrow" to={`/clientes/${customer.id}`}>
-                  <span className="ap-avatar">{initials(customer.tradeName)}</span>
-                  <span className="ap-client-main ap-fill">
-                    <span className="ap-rowline">
-                      <span className="ap-client-name">{customer.tradeName}</span>
-                    </span>
-                    <span className="ap-client-meta">{customer.contact || 'Sin contacto'}</span>
-                    <span className="ap-client-addr">{customer.address || customer.city || zone}</span>
-                  </span>
-                  <span className="ap-chev">
-                    <Icon name="chevronRight" className="od-icon i-18" />
-                  </span>
-                </Link>
-              ))}
+              {rows.map((customer) => {
+                const hasGps = customer.lat != null && customer.lng != null
+                return (
+                  <div key={customer.id} className="ap-listrow" style={{ flexWrap: 'wrap' }}>
+                    <Link
+                      className="ap-avatar"
+                      to={
+                        hasGps
+                          ? `/mapa?cliente=${encodeURIComponent(customer.id)}`
+                          : `/clientes/${customer.id}`
+                      }
+                      aria-label={hasGps ? 'Ver en mapa' : 'Editar ficha'}
+                    >
+                      {initials(customer.tradeName)}
+                    </Link>
+                    <Link
+                      className="ap-client-main ap-fill"
+                      to={
+                        hasGps
+                          ? `/mapa?cliente=${encodeURIComponent(customer.id)}`
+                          : `/clientes/${customer.id}`
+                      }
+                      style={{ textDecoration: 'none', color: 'inherit' }}
+                    >
+                      <span className="ap-rowline">
+                        <span className="ap-client-name">{customer.tradeName}</span>
+                      </span>
+                      <span className="ap-client-meta">{customer.contact || 'Sin contacto'}</span>
+                      <span className="ap-client-addr">
+                        {customer.address || customer.city || zone}
+                        {hasGps ? ' · ver mapa' : ''}
+                      </span>
+                    </Link>
+                    {hasGps ? (
+                      <Link
+                        className="ap-linkbtn"
+                        to={`/mapa/navegar?cliente=${encodeURIComponent(customer.id)}`}
+                      >
+                        Navegar
+                      </Link>
+                    ) : null}
+                    <Link className="ap-linkbtn" to={`/clientes/${customer.id}`}>
+                      Editar
+                    </Link>
+                  </div>
+                )
+              })}
             </div>
           ))}
         </div>

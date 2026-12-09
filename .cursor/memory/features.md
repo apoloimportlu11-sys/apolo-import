@@ -4,6 +4,7 @@
 - Fase F.1 visitas (2026-12-08): checkout/validación/evidencias live (checklist 018 12/12). UI `/logistica/visitas` + `VisitEvidencePanel`. Sync móvil = F.2.
 - Fase C.1 equipos (2026-12-08): SQL `016` live. UI `/logistica/equipos`.
 - Fase C.2 team-scope (2026-12-08): `017a–d` aplicados en vivo (checklist 8/8). `is_crm_manager` solo admin; supervisor acotado por equipo.
+- **Fase C equipos/supervisor — EN PAUSA (2026-12-09):** no eliminar código ni SQL (`016`/`017`, `/logistica/equipos`, `lib/logistics/teams.ts`). Operación actual = **vendedores individuales** sin jerarquía de supervisores. Retomar Fase C solo si en el futuro se agregan supervisores de campo; hasta entonces no invertir en equipos.
 - Fase A RLS live (2026-12-08): `006` + `008` en Supabase; parche `008_patch_select_returning.sql`; verifies `006` (políticas) + `008` (comportamental) OK. Gap residual: listado `users` para supervisor (Fase C).
 - Hub monitoreo `/logistica` Fase 1 (2026-12-05): home reorientado a supervisión — KPIs (hoy/7d/pendientes/fallidas/GPS/vendedores), Atención accionable, feed de reportes, outcomes, ranking, mapa preview. Componentes `MonitorKpiStrip` + `MonitorAlerts`. Sin designación aún (Fases 2–5).
 - Visitas operativas `/logistica/visitas` (2026-12-05): alta/edición con establecimiento, outcome, notas y check-in GPS (`createSalesVisit` / `updateSalesVisit`). UI `FieldVisitForm`; vendor solo edita propias; deep-link `?customer=` desde ficha del mapa («Registrar visita»). Sin borrado ni fotos en este pase.
@@ -54,8 +55,20 @@
 - Home acabado 2026-11-11: stats fuera del slide, flotantes compactos, sin rayas gruesas — `hero.tsx`, `stats-bar.tsx`, `FloatingWhatsApp.tsx`, `FloatingQuoteButton.tsx`
 - Vitrinas 2026-11-11: vendidos, populares y recomendados en un escenario de tres tarjetas — `components/home/featured-showcase.tsx`
 
+## Deferred / paused
+- **Fase C equipos + supervisor (pausado 2026-12-09)** — código y SQL se conservan archivados en el repo. Hoy no hay flujo de equipos: admin opera; vendedores van solos. Reactivar si aparecen supervisores reales. Nav oculta Equipos (Sprint 03 T1).
+
 ## Planned
-- **Pedidos/salidas en hub logística (2026-12-08)** — sin deep-link a admin: detalle inline en feed, `/logistica/pedidos`, salidas por cliente `/logistica/salidas` + ficha establecimiento; picking anota cliente y `refType=order`; leyenda de colores en mapa. Siguiente: (3) cartera de zona.
+- **Cartera filtrada por zona (2026-12-09)** — en `/logistica/zonas` siempre se ven todos los locales con GPS; en `/logistica/cartera` solo se pueden añadir locales dentro del polígono del vendedor.
+- **Sprint 03 cierre 100% + H (2026-12-09)** — L1 hub solo monitoreo; reportes I; evidencias retry + cola IndexedDB; checklist piloto; reparto web armar/iniciar + móvil `/reparto`. Docs: `SPRINT-03-CIERRE-100.md`, `FASE-H-REPARTO.md`.
+- **Zonas: pines al trazar + delete real (2026-12-09)** — `/logistica/zonas` muestra todos los establecimientos con GPS al dibujar; eliminar zona = DELETE + cascade de assignments (cartera intacta).
+- **Auditoría + presencia + reportes + móvil (2026-12-09)** — A/B/C/D web + móvil: mapa CTA Registrar; geocerca 100 m + «sin verificación»; selfie check-in obligatoria; SQL `020_visit_presence_selfie.sql`. Doc: `VISIT-PRESENCE.md`.
+- **UX móvil ruta/clientes/visita (2026-12-09)** — Ruta de hoy → `/mapa?cliente=` (no editar); Clientes → mapa + Editar/Navegar; OSRM `alternatives` elige la más corta + ETA; `VisitForm` con `?cliente=` fija el local (sin selector de otros) + resultados claros + fotos/cola offline.
+- **Navegación in-app móvil (2026-12-09)** — `Navegar` abre `/mapa/navegar` (Leaflet + polilínea OSRM); Google Maps queda secundario. No es RN Maps (stack Vite/Capacitor).
+- **Rutas ≠ cartera ≠ ruta de hoy (2026-12-09)** — `/logistica/rutas` solo geometría/supervisión (sin “Elegir locales”); cartera en `/logistica/cartera`; móvil `fetchTodayRoute` = cartera ∩ polígono (`pointInPolygon`). Docs: SPRINT-02 + VISION.
+- **M2 visitas móvil + L1 + R1 lectura (2026-12-09)** — móvil: check-in/checkout/evidencias + historial sync; hub CTAs a mapa/pedidos/cartera; `/logistica/reparto` lectura de `delivery_routes`.
+- **Cartera vendedores `/logistica/cartera` (2026-12-09)** — paso 3: admin/supervisor asigna/quita locales en `customer_assignments`; nav + link desde Vendedores; móvil ya filtra por assignments.
+- **Pedidos/salidas en hub logística (2026-12-08)** — sin deep-link a admin: detalle inline en feed, `/logistica/pedidos`, salidas por cliente `/logistica/salidas` + ficha establecimiento; picking anota cliente y `refType=order`; leyenda de colores en mapa.
 - **Pedido multi-línea + picking almacén (2026-12-08)** — móvil carrito varios productos; `warehouse_id` default al crear; picking auto-asigna almacén si faltaba; ficha establecimientos muestra productos pedidos.
 - **Sprint móvil paso 2 / M1 (2026-12-08)** — pedido campo: móvil `/pedidos/nuevo` → `orders`+líneas con marcador `[movil_campo]`; feed + alerta en `/logistica` (`FieldOrdersFeed`). WHO-24.
 - **Establecimientos UI señales (2026-12-08)** — lista mapa + `/logistica/establecimientos`: miniatura foto, borde/badge verde (alta móvil), ámbar (pedido ≤7d), expandir fachada+referencia. WHO-23.

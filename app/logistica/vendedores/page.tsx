@@ -325,6 +325,12 @@ export default function LogisticaVendedoresPage() {
                 {canManage && allowed ? (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Link
+                      href={`/logistica/cartera?vendedor=${row.id}`}
+                      className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
+                    >
+                      Cartera
+                    </Link>
+                    <Link
                       href={`/logistica/rutas?vendedor=${row.id}`}
                       className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
                     >

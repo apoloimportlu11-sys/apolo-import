@@ -6,6 +6,7 @@ import { ThemeSwitch } from '../ui/ThemeSwitch.tsx'
 const links: { to: string; label: string; icon: IconName }[] = [
   { to: '/visitas', label: 'Visitas', icon: 'clipboard' },
   { to: '/pedidos', label: 'Pedidos', icon: 'bag' },
+  { to: '/reparto', label: 'Reparto', icon: 'bag' },
   { to: '/historial', label: 'Actividad', icon: 'clock' },
   { to: '/perfil', label: 'Perfil', icon: 'user' },
 ]

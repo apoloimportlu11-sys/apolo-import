@@ -6,6 +6,7 @@ import {
   Eraser,
   Plus,
   RefreshCw,
+  Trash2,
   Undo2,
   UserMinus,
   UserPlus,
@@ -17,11 +18,14 @@ import { FieldEmpty, FieldError, FieldLoading } from "@/components/logistica/Fie
 import {
   assignCoverageZoneUser,
   createCoverageZone,
+  deleteCoverageZone,
+  fetchCoverageMapEstablishments,
   fetchCoverageZonesWithAssignments,
   isLogisticsSchemaMissing,
   polygonFromLatLngs,
   unassignCoverageZoneUser,
   updateCoverageZone,
+  type CoverageMapEstablishment,
   type CoverageZoneWithAssignments,
 } from "@/lib/logistics/coverage-zones";
 import {
@@ -53,6 +57,9 @@ export default function LogisticaZonasPage() {
   const canManage = role === "admin" || role === "supervisor";
 
   const [zones, setZones] = useState<CoverageZoneWithAssignments[]>([]);
+  const [establishments, setEstablishments] = useState<
+    CoverageMapEstablishment[]
+  >([]);
   const [teams, setTeams] = useState<StaffTeam[]>([]);
   const [staff, setStaff] = useState<
     Array<{
@@ -85,10 +92,11 @@ export default function LogisticaZonasPage() {
     if (roleLoading) return;
     setLoading(true);
     setError(null);
-    const [zonesRes, teamsRes, staffRes] = await Promise.all([
+    const [zonesRes, teamsRes, staffRes, estRows] = await Promise.all([
       fetchCoverageZonesWithAssignments(supabase),
       fetchStaffTeams(supabase),
       fetchAssignableStaff(supabase),
+      fetchCoverageMapEstablishments(supabase).catch(() => [] as CoverageMapEstablishment[]),
     ]);
     if (zonesRes.error) {
       if (isLogisticsSchemaMissing(zonesRes.error)) {
@@ -115,6 +123,7 @@ export default function LogisticaZonasPage() {
     }
     if (!teamsRes.error) setTeams(teamsRes.data.filter((t) => t.is_active));
     if (!staffRes.error) setStaff(staffRes.data);
+    setEstablishments(estRows);
     setLoading(false);
   }, [roleLoading, selectedZoneId, supabase]);
 
@@ -214,6 +223,38 @@ export default function LogisticaZonasPage() {
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "No se pudo quitar");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteZone = async (zone: CoverageZoneWithAssignments) => {
+    if (!canManage) return;
+    const assigned = zone.assignments.length;
+    const ok = window.confirm(
+      [
+        `¿Eliminar la zona «${zone.name}» de forma permanente?`,
+        assigned > 0
+          ? `Se desasignarán ${assigned} vendedor${assigned === 1 ? "" : "es"} de esta cobertura.`
+          : "No hay vendedores asignados a esta zona.",
+        "La cartera de locales (customer_assignments) no se modifica.",
+        "Esta acción no se puede deshacer.",
+      ].join("\n\n")
+    );
+    if (!ok) return;
+
+    setSaving(true);
+    try {
+      await deleteCoverageZone(supabase, zone.id);
+      toast.success(`Zona «${zone.name}» eliminada`);
+      if (selectedZoneId === zone.id) {
+        setSelectedZoneId(null);
+        setDrawMode(false);
+        setDraftPoints([]);
+      }
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "No se pudo eliminar");
     } finally {
       setSaving(false);
     }
@@ -321,7 +362,7 @@ export default function LogisticaZonasPage() {
               {zones.map((zone) => {
                 const active = zone.id === selectedZoneId && !drawMode;
                 return (
-                  <li key={zone.id}>
+                  <li key={zone.id} className="flex items-stretch gap-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -329,18 +370,27 @@ export default function LogisticaZonasPage() {
                         setDrawMode(false);
                         setDraftPoints([]);
                       }}
-                      className={`flex w-full flex-col rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                      className={`flex min-w-0 flex-1 flex-col rounded-md px-3 py-2 text-left text-sm transition-colors ${
                         active
                           ? "bg-[var(--logistica-red-soft)] font-semibold text-[var(--logistica-red)]"
                           : "hover:bg-[var(--logistica-subtle)]"
                       }`}
                     >
-                      <span>{zone.name}</span>
+                      <span className="truncate">{zone.name}</span>
                       <span className="text-[11px] font-normal text-[var(--logistica-muted)]">
                         {zone.assignments.length} asignado
                         {zone.assignments.length === 1 ? "" : "s"}
                         {!zone.is_active ? " · inactiva" : ""}
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      title={`Eliminar «${zone.name}»`}
+                      disabled={saving}
+                      onClick={() => void handleDeleteZone(zone)}
+                      className="inline-flex w-9 shrink-0 items-center justify-center rounded-md text-[var(--logistica-muted)] hover:bg-[var(--logistica-red-soft)] hover:text-[var(--logistica-red)] disabled:opacity-50"
+                    >
+                      <Trash2 className="size-3.5" />
                     </button>
                   </li>
                 );
@@ -355,14 +405,26 @@ export default function LogisticaZonasPage() {
             selectedZoneId={drawMode ? null : selectedZoneId}
             draftPoints={draftPoints}
             drawMode={drawMode}
+            establishments={establishments}
+            showEstablishments
             onMapClick={handleMapClick}
           />
+
+          {!drawMode ? (
+            <p className="text-xs text-[var(--logistica-muted)]">
+              Puntos dorados = todos los establecimientos con GPS (
+              {establishments.length}). El polígono es cobertura; la cartera se
+              arma solo con locales dentro de la zona del vendedor.
+            </p>
+          ) : null}
 
           {drawMode ? (
             <section className="space-y-3 rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
               <p className="text-sm text-[var(--logistica-muted)]">
                 Haz clic en el mapa para marcar vértices ({draftPoints.length}{" "}
-                punto{draftPoints.length === 1 ? "" : "s"}). Mínimo 3.
+                punto{draftPoints.length === 1 ? "" : "s"}). Mínimo 3. Los
+                puntos dorados son todos los establecimientos con GPS (
+                {establishments.length}) — traza alrededor de ellos.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-sm">
@@ -452,14 +514,25 @@ export default function LogisticaZonasPage() {
                     </p>
                   ) : null}
                 </div>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleToggleActive(selectedZone)}
-                  className="h-9 rounded-md border border-[var(--logistica-line)] px-3 text-xs font-semibold"
-                >
-                  {selectedZone.is_active ? "Desactivar" : "Activar"}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleToggleActive(selectedZone)}
+                    className="h-9 rounded-md border border-[var(--logistica-line)] px-3 text-xs font-semibold"
+                  >
+                    {selectedZone.is_active ? "Desactivar" : "Activar"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleDeleteZone(selectedZone)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--logistica-line)] px-3 text-xs font-semibold text-[var(--logistica-red)] hover:bg-[var(--logistica-red-soft)]"
+                  >
+                    <Trash2 className="size-3.5" />
+                    Eliminar
+                  </button>
+                </div>
               </div>
 
               <div>

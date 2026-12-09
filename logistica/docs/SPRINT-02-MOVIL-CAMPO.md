@@ -1,7 +1,7 @@
 # Sprint móvil — plan de trabajo activo (campo)
 
 **Fecha acuerdo:** 2026-12-08  
-**Estado:** plan activo — pasos **1 y 2 en código**; paso 3 (cartera zona) pendiente.  
+**Estado:** plan activo — pasos **1–3 en código web** (cartera en `/logistica/cartera`); validar piloto móvil con cartera asignada.  
 **Contexto resuelto:** mapa del vendedor + zona de cobertura (Z6 / G1–G3).  
 **Fuera de este bloque:** reparto, picking avanzado, offline SQLite completo.
 
@@ -29,11 +29,39 @@ El flujo del vendedor en móvil se construye en este orden. No reordenar sin acu
 - Salidas por cliente: `/logistica/salidas` + bloque en ficha de establecimiento tras picking.
 - Señal ámbar (pedido) / verde (alta) en mapa + leyenda «Historia de colores».
 
-### 3) Cartera de clientes (zona → locales concretos)
+### 3) Cartera de clientes (zona → locales concretos) — implementado en web
 
-- Hoy el vendedor tiene **zona de cobertura**; falta asignarle la **cartera** de clientes de esa zona (locales concretos a visitar).
-- Supervisor/admin asigna cartera (assignments / rutas); el móvil solo lista lo asignado + altas propias.
-- Completa el puente: zona (dónde cubrir) + cartera (a quién visitar) + pedidos (qué pidieron).
+- UI `/logistica/cartera`: elegir vendedor → ver/añadir/quitar locales en `customer_assignments`.
+- Acceso desde nav **Cartera** y desde ficha de Vendedores.
+- Zona de cobertura (polígono) sigue aparte en `/logistica/zonas`.
+- Móvil ya lee solo `customer_assignments` (+ altas propias vía RPC).
+
+### Separación de conceptos (2026-12-09) — rutas ≠ cartera ≠ ruta de hoy
+
+| Concepto | Qué es | Dónde se gestiona |
+|---|---|---|
+| **Ruta comercial / zona** | Trazo geográfico (polígono GeoJSON) | `/logistica/zonas` (+ vista supervisión en `/logistica/rutas`) |
+| **Cartera** | Locales asignados al vendedor | `/logistica/cartera` (`customer_assignments`) |
+| **Ruta de hoy** | Intersección **cartera ∩ cobertura** | Calculada en móvil (`fetchTodayRoute`) |
+
+Reglas:
+
+1. **No** elegir locales en Rutas comerciales (UI de picking eliminada).
+2. Locales solo se asignan en Cartera.
+3. La ruta de hoy filtra por point-in-polygon: si un local de cartera está en Huancayo y el polígono del día es Cerro, **no** entra.
+4. Locales fuera del trazo se cuentan y se avisan (`excludedOutsideZone`); no se listan como paradas.
+5. Registros históricos en `field_routes` / `field_route_stops` quedan solo como legado de estado; ya no son la fuente de la lista del día.
+
+### Diagnóstico vacío en móvil (2026-12-09)
+
+Si la app dice que no hay locales en el trazo, revisar en orden:
+
+1. ¿Hay filas en `customer_assignments` para ese vendedor? (`default_seller_id` solo no basta.)
+2. ¿Hay `coverage_zone_assignments` a una zona **activa**?
+3. ¿Los locales tienen `customer_locations.lat/lng`?
+4. ¿Esos puntos caen **dentro** del GeoJSON (`[lng,lat]`)? El texto de zona del CRM (p. ej. “Tambo”) no implica estar dentro del polígono dibujado.
+
+Script: `node --env-file=.env.local scripts/diagnose-today-route.mjs`
 
 ---
 
@@ -55,7 +83,7 @@ El flujo del vendedor en móvil se construye en este orden. No reordenar sin acu
 - [x] Alta móvil con fotos obligatorias → pin/cliente visible en `/logistica/mapa` sin pasos manuales extra. (código listo; validar en dispositivo/piloto)
 - [x] Pedido móvil con líneas de catálogo → visible en logística (qué producto / local / vendedor) sin redirigir a admin.
 - [x] Existe mecanismo de aviso en logística al crear pedido de campo (lista/feed como mínimo; email/push opcional después).
-- [ ] Vendedor con zona ve/opera solo cartera asignada + locales que él dio de alta; no dump de toda la zona.
+- [x] Vendedor con zona ve/opera solo cartera asignada + locales que él dio de alta; no dump de toda la zona. (web asignación + móvil portfolio; validar en piloto)
 - [ ] Reparto no incluido en este bloque.
 
 ---
@@ -63,7 +91,8 @@ El flujo del vendedor en móvil se construye en este orden. No reordenar sin acu
 ## Board rápido
 
 ```text
-ACTIVO (móvil)     |  HECHO                      |  DESPUÉS
-3 Cartera zona     |  1 Alta + fotos (M3)        |  M2 visitas F.1
-                   |  2 Pedido + aviso (M1)      |  L1 / R1
+HECHO                              |  SIGUIENTE
+1 Alta + fotos · 2 Pedido          |  Piloto en dispositivo
+3 Cartera web · M2 visitas móvil   |  R1 operativo (app repartidor)
+L1 hub monitoreo · R1 lectura web
 ```

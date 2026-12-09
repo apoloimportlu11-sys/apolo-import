@@ -29,6 +29,41 @@ export function latLngsFromGeoJson(
   return pts.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
 }
 
+/** Ray casting: punto (lng, lat) dentro del anillo exterior del polígono. */
+export function pointInPolygon(
+  lng: number,
+  lat: number,
+  geojson: CoverageGeoJson | null | undefined,
+): boolean {
+  const ring = geojson?.coordinates?.[0]
+  if (!Array.isArray(ring) || ring.length < 3) return false
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false
+
+  let inside = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = Number(ring[i][0])
+    const yi = Number(ring[i][1])
+    const xj = Number(ring[j][0])
+    const yj = Number(ring[j][1])
+    if (!Number.isFinite(xi) || !Number.isFinite(yi) || !Number.isFinite(xj) || !Number.isFinite(yj)) {
+      continue
+    }
+    const intersect =
+      yi > lat !== yj > lat &&
+      lng < ((xj - xi) * (lat - yi)) / (yj - yi + Number.EPSILON) + xi
+    if (intersect) inside = !inside
+  }
+  return inside
+}
+
+export function pointInAnyCoverageZone(
+  lng: number,
+  lat: number,
+  zones: Array<{ geojson: CoverageGeoJson }>,
+): boolean {
+  return zones.some((zone) => pointInPolygon(lng, lat, zone.geojson))
+}
+
 /**
  * Zonas de cobertura asignadas al vendedor.
  * Independiente de la cartera: ver el polígono no abre locales de la zona.

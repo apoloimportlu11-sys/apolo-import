@@ -7,11 +7,13 @@ import { CustomersPage } from '../features/customers/CustomersPage.tsx'
 import { NewCustomerPage } from '../features/customers/NewCustomerPage.tsx'
 import { DashboardPage } from '../features/dashboard/DashboardPage.tsx'
 import { MapPage } from '../features/map/MapPage.tsx'
+import { NavigatePage } from '../features/map/NavigatePage.tsx'
 import { OrderFormPage } from '../features/orders/OrderFormPage.tsx'
 import { OrdersPage } from '../features/orders/OrdersPage.tsx'
 import { ProfilePage } from '../features/profile/ProfilePage.tsx'
 import { VisitFormPage } from '../features/visits/VisitFormPage.tsx'
 import { VisitsPage } from '../features/visits/VisitsPage.tsx'
+import { DeliveryPage } from '../features/delivery/DeliveryPage.tsx'
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -24,6 +26,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <DashboardPage /> },
           { path: 'mapa', element: <MapPage /> },
+          { path: 'mapa/navegar', element: <NavigatePage /> },
           { path: 'clientes', element: <CustomersPage /> },
           { path: 'clientes/nuevo', element: <NewCustomerPage /> },
           { path: 'clientes/:customerId', element: <CustomerProfilePage /> },
@@ -32,6 +35,7 @@ export const router = createBrowserRouter([
           { path: 'pedidos', element: <OrdersPage /> },
           { path: 'pedidos/nuevo', element: <OrderFormPage /> },
           { path: 'historial', element: <VisitsPage /> },
+          { path: 'reparto', element: <DeliveryPage /> },
           { path: 'perfil', element: <ProfilePage /> },
         ],
       },

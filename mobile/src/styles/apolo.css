@@ -605,6 +605,8 @@
       color: var(--ap-muted);
     }
     .ap-leaflet { height: 420px; width: 100%; z-index: 0; }
+    .ap-map-card-nav { min-height: 52vh; }
+    .ap-leaflet-nav { height: min(58vh, 560px); min-height: 320px; }
     .leaflet-container img { max-width: none; }
     .ap-leaflet-pin {
       display: grid; place-items: center;
