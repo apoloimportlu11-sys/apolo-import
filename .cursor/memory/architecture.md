@@ -15,6 +15,8 @@ Monolito Next.js: UI pública + `/admin`; datos/auth en Supabase; side effects e
 ## Modules
 | Module | Responsibility | Key files |
 |--------|----------------|-----------|
+| Campo vendedor | App Capacitor aparte | `mobile/` (`com.apolo.vendedor`, :5173) |
+| Campo repartidor | Fork Capacitor de vendedor | `mobile-reparto/` (`com.apolo.repartidor`, :5174); hub `/logistica/reparto` |
 | Quotes UI | Carrito cotización | `lib/quote-context.tsx`, `QuoteDrawer` |
 | Business settings | Branding/contacto live | `lib/realtime-context.tsx` |
 | Validations | Zod | `lib/validations/*` |

@@ -1,11 +1,39 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StaffRole } from "@/lib/admin-permissions";
-import { updateOrderStatus, type OrderStatus } from "@/lib/logistics/orders";
+import {
+  updateOrderStatus,
+  type OrderStatus,
+} from "@/lib/logistics/orders";
 import { isLogisticsSchemaMissing } from "@/lib/logistics/warehouses";
 import { mapsUrl, readBrowserPosition } from "@/lib/logistics/customers";
 import { suggestStopSequence } from "@/lib/logistics/reports";
+import { applyDeliveryStockForStop } from "@/lib/logistics/delivery-stock";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
 export { isLogisticsSchemaMissing, mapsUrl, readBrowserPosition, suggestStopSequence };
+
+export type DispatchBoardOrderLine = {
+  product_name: string;
+  quantity: number;
+  presentation_label: string | null;
+  brand: string | null;
+};
+
+export type DispatchBoardOrder = {
+  id: string;
+  code: string;
+  client_name: string | null;
+  city: string | null;
+  phone: string | null;
+  status: OrderStatus;
+  total_units: number | null;
+  seller_user_id: string | null;
+  seller_name: string | null;
+  notes: string | null;
+  created_at: string;
+  lines: DispatchBoardOrderLine[];
+  is_field: boolean;
+};
 
 export type RouteStatus = "planificada" | "en_curso" | "cerrada" | "cancelada";
 export type StopStatus = "pendiente" | "en_camino" | "entregado" | "parcial" | "fallido";
@@ -44,6 +72,8 @@ export type DeliveryRoute = {
   stops_done?: number;
 };
 
+export type CollectionMethod = "efectivo" | "transferencia" | "iap" | "ninguno";
+
 export type RouteStop = {
   id: string;
   route_id: string;
@@ -60,6 +90,34 @@ export type RouteStop = {
   failed_reason?: string | null;
   delivered_at?: string | null;
   order_code?: string | null;
+  received_by_name?: string | null;
+  received_by_doc?: string | null;
+  received_by_relation?: string | null;
+  collection_method?: CollectionMethod | null;
+  collection_amount?: number | null;
+  bounce_reason?: string | null;
+  evidence_count?: number;
+  stock_applied_at?: string | null;
+  arrival_meters?: number | null;
+  dest_lat?: number | null;
+  dest_lng?: number | null;
+  evidences?: RouteStopEvidence[];
+};
+
+export type RouteStopEvidence = {
+  id: string;
+  stop_id: string;
+  storage_path: string;
+  content_type: string;
+  created_at: string;
+  signed_url?: string | null;
+};
+
+export const COLLECTION_METHOD_LABELS: Record<CollectionMethod, string> = {
+  efectivo: "Efectivo",
+  transferencia: "Transferencia",
+  iap: "IAP",
+  ninguno: "Sin cobro",
 };
 
 export type DriverOption = {
@@ -101,6 +159,142 @@ export async function fetchOrdersReadyForRoute(supabase: SupabaseClient) {
     .limit(80);
   if (error) throw error;
   return data || [];
+}
+
+function isFieldOrderNotes(notes: string | null | undefined) {
+  const raw = (notes || "").toLowerCase();
+  return (
+    raw.includes("[movil_campo]") ||
+    raw.includes("origen:movil_campo") ||
+    raw.includes("registrado en la app")
+  );
+}
+
+/**
+ * Cola operativa de despacho: pedidos de campo/confirmados aún sin ruta.
+ * Incluye confirmado / en_preparacion / listo_despacho.
+ */
+export async function fetchDispatchBoardOrders(
+  supabase: SupabaseClient,
+  options?: { limit?: number }
+): Promise<DispatchBoardOrder[]> {
+  const limit = options?.limit ?? 120;
+  const { data, error } = await supabase
+    .from("orders")
+    .select(
+      "id,code,client_name,city,phone,status,total_units,seller_user_id,notes,created_at,delivery_route_id"
+    )
+    .in("status", ["confirmado", "en_preparacion", "listo_despacho"])
+    .is("delivery_route_id", null)
+    .order("created_at", { ascending: true })
+    .limit(limit);
+  if (error) throw error;
+  const rows = data || [];
+  if (!rows.length) return [];
+
+  const orderIds = rows.map((r) => String(r.id));
+  const sellerIds = [
+    ...new Set(
+      rows
+        .map((r) => (r.seller_user_id ? String(r.seller_user_id) : null))
+        .filter(Boolean) as string[]
+    ),
+  ];
+
+  const [linesRes, sellersRes] = await Promise.all([
+    supabase
+      .from("order_lines")
+      .select("order_id,product_name,quantity,presentation_label,brand,sort_order")
+      .in("order_id", orderIds)
+      .order("sort_order", { ascending: true }),
+    sellerIds.length
+      ? supabase.from("users").select("id,name").in("id", sellerIds)
+      : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+  ]);
+
+  const sellerMap = new Map(
+    (sellersRes.data || []).map((s) => [String(s.id), String(s.name)])
+  );
+  const linesByOrder = new Map<string, DispatchBoardOrderLine[]>();
+  for (const line of linesRes.data || []) {
+    const oid = String(line.order_id);
+    const list = linesByOrder.get(oid) || [];
+    list.push({
+      product_name: String(line.product_name || "Producto"),
+      quantity: Number(line.quantity || 0),
+      presentation_label: line.presentation_label
+        ? String(line.presentation_label)
+        : null,
+      brand: line.brand ? String(line.brand) : null,
+    });
+    linesByOrder.set(oid, list);
+  }
+
+  return rows.map((row) => ({
+    id: String(row.id),
+    code: String(row.code),
+    client_name: (row.client_name as string | null) || null,
+    city: (row.city as string | null) || null,
+    phone: (row.phone as string | null) || null,
+    status: row.status as OrderStatus,
+    total_units: row.total_units == null ? null : Number(row.total_units),
+    seller_user_id: row.seller_user_id ? String(row.seller_user_id) : null,
+    seller_name: row.seller_user_id
+      ? sellerMap.get(String(row.seller_user_id)) || null
+      : null,
+    notes: (row.notes as string | null) || null,
+    created_at: String(row.created_at),
+    lines: linesByOrder.get(String(row.id)) || [],
+    is_field: isFieldOrderNotes(row.notes as string | null),
+  }));
+}
+
+/** Pasa confirmado/en_preparacion → listo_despacho para poder armar ruta desde el hub. */
+export async function markOrdersReadyForDispatch(
+  supabase: SupabaseClient,
+  input: { orderIds: string[]; actorId?: string | null }
+) {
+  if (!input.orderIds.length) return { updated: 0 };
+
+  const { data: orders, error } = await supabase
+    .from("orders")
+    .select("id,code,status")
+    .in("id", input.orderIds);
+  if (error) throw error;
+
+  let updated = 0;
+  for (const order of orders || []) {
+    const status = String(order.status) as OrderStatus;
+    if (status === "listo_despacho") continue;
+    if (status !== "confirmado" && status !== "en_preparacion") {
+      throw new Error(
+        `El pedido ${order.code} está en ${status} y no se puede alistar desde reparto.`
+      );
+    }
+    await updateOrderStatus(supabase, {
+      orderId: String(order.id),
+      fromStatus: status,
+      toStatus: "listo_despacho",
+      changedBy: input.actorId || null,
+      note: "[despacho_hub] Listo para ruta sin picking (hub logística/reparto)",
+    });
+    updated += 1;
+  }
+  return { updated };
+}
+
+export async function assignRouteDriver(
+  supabase: SupabaseClient,
+  input: { routeId: string; driverUserId: string | null }
+) {
+  const { error } = await supabase
+    .from("delivery_routes")
+    .update({
+      driver_user_id: input.driverUserId,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", input.routeId);
+  if (error) throw error;
 }
 
 export async function fetchDeliveryRoutes(
@@ -207,9 +401,18 @@ export async function createDeliveryRoute(
     notes?: string | null;
     createdBy?: string | null;
     orderIds: string[];
+    /** Si true, confirma/en_preparacion → listo_despacho antes de armar la ruta. */
+    promoteToReady?: boolean;
   }
 ) {
   if (!input.orderIds.length) throw new Error("Selecciona al menos un pedido");
+
+  if (input.promoteToReady !== false) {
+    await markOrdersReadyForDispatch(supabase, {
+      orderIds: input.orderIds,
+      actorId: input.createdBy || null,
+    });
+  }
 
   const code = generateRouteCode();
   const { data: route, error } = await supabase
@@ -230,30 +433,124 @@ export async function createDeliveryRoute(
 
   const { data: orders, error: ordersError } = await supabase
     .from("orders")
-    .select("id,code,client_name,city,phone,status,delivery_route_id")
+    .select(
+      "id,code,client_name,city,phone,status,delivery_route_id,customer_id"
+    )
     .in("id", input.orderIds);
   if (ordersError) throw ordersError;
+
+  const customerIds = [
+    ...new Set(
+      (orders || [])
+        .map((o) => (o.customer_id ? String(o.customer_id) : null))
+        .filter(Boolean) as string[]
+    ),
+  ];
+
+  const [{ data: customers }, { data: locations }] = await Promise.all([
+    customerIds.length
+      ? supabase
+          .from("customers")
+          .select("id,name,address,zone,city")
+          .in("id", customerIds)
+      : Promise.resolve({
+          data: [] as Array<{
+            id: string;
+            name: string | null;
+            address: string | null;
+            zone: string | null;
+            city: string | null;
+          }>,
+        }),
+    customerIds.length
+      ? supabase
+          .from("customer_locations")
+          .select("customer_id,lat,lng,address,is_primary")
+          .in("customer_id", customerIds)
+      : Promise.resolve({
+          data: [] as Array<{
+            customer_id: string;
+            lat: number | null;
+            lng: number | null;
+            address: string | null;
+            is_primary: boolean;
+          }>,
+        }),
+  ]);
+
+  const customerMap = new Map(
+    (customers || []).map((c) => [String(c.id), c])
+  );
+  const locByCustomer = new Map<string, { lat: number; lng: number; address: string | null }>();
+  for (const loc of locations || []) {
+    if (loc.lat == null || loc.lng == null) continue;
+    const cid = String(loc.customer_id);
+    const existing = locByCustomer.get(cid);
+    if (!existing || loc.is_primary) {
+      locByCustomer.set(cid, {
+        lat: Number(loc.lat),
+        lng: Number(loc.lng),
+        address: loc.address ? String(loc.address) : null,
+      });
+    }
+  }
 
   const stopRows = (orders || []).map((order, index) => {
     if (order.delivery_route_id) {
       throw new Error(`El pedido ${order.code} ya está en otra ruta`);
     }
     if (order.status !== "listo_despacho") {
-      throw new Error(`El pedido ${order.code} no está listo para despacho`);
+      throw new Error(
+        `El pedido ${order.code} no está listo para despacho (${order.status})`
+      );
     }
-    return {
+    const customerId = order.customer_id ? String(order.customer_id) : null;
+    const customer = customerId ? customerMap.get(customerId) : null;
+    const loc = customerId ? locByCustomer.get(customerId) : null;
+    const address =
+      loc?.address ||
+      (customer?.address as string | null) ||
+      null;
+    const city =
+      (order.city as string | null) ||
+      (customer?.city as string | null) ||
+      (customer?.zone as string | null) ||
+      null;
+    const base: Record<string, unknown> = {
       route_id: route.id,
       order_id: order.id,
       sequence: index + 1,
       status: "pendiente",
-      client_name: order.client_name || null,
-      city: order.city || null,
+      client_name: order.client_name || customer?.name || null,
+      address,
+      city,
       phone: order.phone || null,
       updated_at: new Date().toISOString(),
     };
+    if (loc) {
+      base.dest_lat = loc.lat;
+      base.dest_lng = loc.lng;
+      // Compatibilidad si aún no aplicaron SQL 023: también llena checkin_*
+      base.checkin_lat = loc.lat;
+      base.checkin_lng = loc.lng;
+    }
+    return base;
   });
 
-  const { error: stopsError } = await supabase.from("route_stops").insert(stopRows);
+  let { error: stopsError } = await supabase.from("route_stops").insert(stopRows);
+  if (
+    stopsError &&
+    /dest_lat|dest_lng|schema cache|does not exist/i.test(stopsError.message || "")
+  ) {
+    const legacyRows = stopRows.map((row) => {
+      const next = { ...row };
+      delete next.dest_lat;
+      delete next.dest_lng;
+      return next;
+    });
+    const retry = await supabase.from("route_stops").insert(legacyRows);
+    stopsError = retry.error;
+  }
   if (stopsError) throw stopsError;
 
   for (const order of orders || []) {
@@ -266,7 +563,161 @@ export async function createDeliveryRoute(
       .eq("id", order.id);
   }
 
+  // Completa GPS faltante (geocode ciudad/dirección) para mapa del repartidor
+  await enrichRouteStopDestinations(supabase, String(route.id));
+
   return route as DeliveryRoute;
+}
+
+async function nominatimFromBrowser(input: {
+  address?: string | null;
+  zone?: string | null;
+  city?: string | null;
+  name?: string | null;
+  customerId?: string | null;
+}) {
+  try {
+    const response = await fetch("/api/logistica/geocode", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+      lat?: number;
+      lng?: number;
+    };
+    if (payload.lat == null || payload.lng == null) return null;
+    return { lat: Number(payload.lat), lng: Number(payload.lng) };
+  } catch {
+    return null;
+  }
+}
+
+/** Rellena dest_lat/dest_lng (o checkin_*) en paradas sin GPS. */
+export async function enrichRouteStopDestinations(
+  supabase: SupabaseClient,
+  routeId: string
+) {
+  const { data: stops, error } = await supabase
+    .from("route_stops")
+    .select(
+      "id,order_id,client_name,address,city,dest_lat,dest_lng,checkin_lat,checkin_lng"
+    )
+    .eq("route_id", routeId);
+  if (error) {
+    // sin columnas dest: leer solo checkin
+    if (/dest_lat|schema cache|does not exist/i.test(error.message)) {
+      const legacy = await supabase
+        .from("route_stops")
+        .select("id,order_id,client_name,address,city,checkin_lat,checkin_lng")
+        .eq("route_id", routeId);
+      if (legacy.error) return { updated: 0 };
+      return enrichStopsList(supabase, legacy.data || [], true);
+    }
+    return { updated: 0 };
+  }
+  return enrichStopsList(supabase, stops || [], false);
+}
+
+async function enrichStopsList(
+  supabase: SupabaseClient,
+  stops: Array<Record<string, unknown>>,
+  legacyOnly: boolean
+) {
+  const missing = stops.filter((stop) => {
+    const destLat = stop.dest_lat ?? stop.checkin_lat;
+    const destLng = stop.dest_lng ?? stop.checkin_lng;
+    return destLat == null || destLng == null;
+  });
+  if (!missing.length) return { updated: 0 };
+
+  const orderIds = [
+    ...new Set(missing.map((s) => String(s.order_id))),
+  ];
+  const { data: orders } = await supabase
+    .from("orders")
+    .select("id,customer_id,client_name,city")
+    .in("id", orderIds);
+  const orderMap = new Map(
+    (orders || []).map((o) => [String(o.id), o])
+  );
+  const customerIds = [
+    ...new Set(
+      (orders || [])
+        .map((o) => (o.customer_id ? String(o.customer_id) : null))
+        .filter(Boolean) as string[]
+    ),
+  ];
+  const { data: customers } = customerIds.length
+    ? await supabase
+        .from("customers")
+        .select("id,name,address,zone,city")
+        .in("id", customerIds)
+    : { data: [] as Array<{ id: string; name: string | null; address: string | null; zone: string | null; city: string | null }> };
+  const customerMap = new Map(
+    (customers || []).map((c) => [String(c.id), c])
+  );
+
+  let updated = 0;
+  for (const stop of missing) {
+    const order = orderMap.get(String(stop.order_id));
+    const customer = order?.customer_id
+      ? customerMap.get(String(order.customer_id))
+      : null;
+    const geo = await nominatimFromBrowser({
+      address:
+        (stop.address as string | null) ||
+        (customer?.address as string | null) ||
+        null,
+      zone: (customer?.zone as string | null) || null,
+      city:
+        (stop.city as string | null) ||
+        (order?.city as string | null) ||
+        (customer?.city as string | null) ||
+        null,
+      name:
+        (stop.client_name as string | null) ||
+        (customer?.name as string | null) ||
+        null,
+      customerId: order?.customer_id ? String(order.customer_id) : null,
+    });
+    if (!geo) continue;
+
+    const payload: Record<string, unknown> = {
+      checkin_lat: geo.lat,
+      checkin_lng: geo.lng,
+      updated_at: new Date().toISOString(),
+    };
+    if (!legacyOnly) {
+      payload.dest_lat = geo.lat;
+      payload.dest_lng = geo.lng;
+    }
+    if (!stop.address && customer?.address) {
+      payload.address = customer.address;
+    }
+
+    let { error: updError } = await supabase
+      .from("route_stops")
+      .update(payload)
+      .eq("id", String(stop.id));
+    if (
+      updError &&
+      /dest_lat|dest_lng|schema cache|does not exist/i.test(updError.message || "")
+    ) {
+      const retry = await supabase
+        .from("route_stops")
+        .update({
+          checkin_lat: geo.lat,
+          checkin_lng: geo.lng,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", String(stop.id));
+      updError = retry.error;
+    }
+    if (!updError) updated += 1;
+  }
+  return { updated };
 }
 
 export async function startRoute(
@@ -326,6 +777,12 @@ export async function updateStopDelivery(
     checkinLat?: number | null;
     checkinLng?: number | null;
     actorId?: string | null;
+    receivedByName?: string | null;
+    receivedByDoc?: string | null;
+    receivedByRelation?: string | null;
+    collectionMethod?: CollectionMethod | null;
+    collectionAmount?: number | null;
+    bounceReason?: string | null;
   }
 ) {
   const { data: stopRow, error } = await supabase
@@ -336,18 +793,50 @@ export async function updateStopDelivery(
   if (error) throw error;
   if (!stopRow) throw new Error("Parada no encontrada");
 
-  const { error: updateError } = await supabase
+  const payload: Record<string, unknown> = {
+    status: input.status,
+    pod_notes: input.podNotes || null,
+    failed_reason: input.failedReason || input.bounceReason || null,
+    checkin_lat: input.checkinLat ?? null,
+    checkin_lng: input.checkinLng ?? null,
+    delivered_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    received_by_name: input.receivedByName || null,
+    received_by_doc: input.receivedByDoc || null,
+    received_by_relation: input.receivedByRelation || null,
+    collection_method: input.collectionMethod || null,
+    collection_amount:
+      input.collectionAmount == null || Number.isNaN(input.collectionAmount)
+        ? null
+        : input.collectionAmount,
+    bounce_reason: input.bounceReason || input.failedReason || null,
+  };
+
+  let { error: updateError } = await supabase
     .from("route_stops")
-    .update({
-      status: input.status,
-      pod_notes: input.podNotes || null,
-      failed_reason: input.failedReason || null,
-      checkin_lat: input.checkinLat ?? null,
-      checkin_lng: input.checkinLng ?? null,
-      delivered_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
+    .update(payload)
     .eq("id", input.stopId);
+
+  if (
+    updateError &&
+    /received_by|collection_method|bounce_reason|schema cache|does not exist/i.test(
+      updateError.message || ""
+    )
+  ) {
+    const fallback = await supabase
+      .from("route_stops")
+      .update({
+        status: input.status,
+        pod_notes: input.podNotes || null,
+        failed_reason: input.failedReason || input.bounceReason || null,
+        checkin_lat: input.checkinLat ?? null,
+        checkin_lng: input.checkinLng ?? null,
+        delivered_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.stopId);
+    updateError = fallback.error;
+  }
   if (updateError) throw updateError;
 
   const orderStatus: OrderStatus =
@@ -367,6 +856,29 @@ export async function updateStopDelivery(
       changedBy: input.actorId || null,
       note: input.podNotes || input.failedReason || `Parada ${input.status}`,
     });
+  }
+
+  if (input.status === "entregado" || input.status === "parcial") {
+    try {
+      const stockClient = (() => {
+        try {
+          return getSupabaseAdmin();
+        } catch {
+          return supabase;
+        }
+      })();
+      await applyDeliveryStockForStop(stockClient, {
+        stopId: input.stopId,
+        actorId: input.actorId || null,
+      });
+    } catch (stockError) {
+      console.error("[delivery-stock]", stockError);
+      throw new Error(
+        stockError instanceof Error
+          ? `Entrega guardada, pero falló el descuento de stock: ${stockError.message}`
+          : "Entrega guardada, pero falló el descuento de stock"
+      );
+    }
   }
 }
 
@@ -431,6 +943,169 @@ export async function applySuggestedStopSequence(
   }
 
   return suggested.length;
+}
+
+export async function fetchRouteStopsDetail(
+  supabase: SupabaseClient,
+  routeId: string
+) {
+  const { data: stops, error } = await supabase
+    .from("route_stops")
+    .select("*")
+    .eq("route_id", routeId)
+    .order("sequence", { ascending: true });
+  if (error) throw error;
+
+  const rows = (stops || []) as RouteStop[];
+  const orderIds = [...new Set(rows.map((s) => s.order_id))];
+  const stopIds = rows.map((s) => s.id);
+
+  const [{ data: orders }, { data: evidences }] = await Promise.all([
+    orderIds.length
+      ? supabase.from("orders").select("id,code").in("id", orderIds)
+      : Promise.resolve({ data: [] as { id: string; code: string }[] }),
+    stopIds.length
+      ? supabase
+          .from("route_stop_evidences")
+          .select("id,stop_id,storage_path,content_type,created_at")
+          .in("stop_id", stopIds)
+      : Promise.resolve({ data: [] as RouteStopEvidence[] }),
+  ]);
+
+  const orderMap = new Map((orders || []).map((o) => [o.id, o.code]));
+  const evidencesByStop = new Map<string, RouteStopEvidence[]>();
+  for (const ev of evidences || []) {
+    const row = ev as RouteStopEvidence;
+    const sid = String(row.stop_id);
+    const list = evidencesByStop.get(sid) || [];
+    list.push(row);
+    evidencesByStop.set(sid, list);
+  }
+
+  const withUrls: RouteStop[] = [];
+  for (const stop of rows) {
+    const stopEvs = evidencesByStop.get(stop.id) || [];
+    const signed: RouteStopEvidence[] = [];
+    for (const ev of stopEvs.slice(0, 6)) {
+      const signedUrl = await supabase.storage
+        .from("delivery-evidences")
+        .createSignedUrl(ev.storage_path, 60 * 20);
+      signed.push({
+        ...ev,
+        signed_url: signedUrl.data?.signedUrl || null,
+      });
+    }
+    withUrls.push({
+      ...stop,
+      order_code: orderMap.get(stop.order_id) || null,
+      evidence_count: stopEvs.length,
+      evidences: signed,
+    });
+  }
+  return withUrls;
+}
+
+export type BouncedStopRow = RouteStop & {
+  route_code?: string | null;
+  driver_name?: string | null;
+  route_date?: string | null;
+};
+
+export async function fetchBouncedStops(
+  supabase: SupabaseClient,
+  options?: { days?: number; limit?: number }
+): Promise<BouncedStopRow[]> {
+  const days = options?.days ?? 14;
+  const limit = options?.limit ?? 80;
+  const since = new Date();
+  since.setDate(since.getDate() - days);
+  const sinceIso = since.toISOString().slice(0, 10);
+
+  const { data: routes, error: routesError } = await supabase
+    .from("delivery_routes")
+    .select("id,code,route_date,driver_user_id,status")
+    .gte("route_date", sinceIso)
+    .neq("status", "cancelada")
+    .order("route_date", { ascending: false })
+    .limit(120);
+  if (routesError) throw routesError;
+  if (!routes?.length) return [];
+
+  const routeIds = routes.map((r) => r.id);
+  const routeMap = new Map(routes.map((r) => [r.id, r]));
+  const driverIds = [
+    ...new Set(routes.map((r) => r.driver_user_id).filter(Boolean)),
+  ] as string[];
+
+  const [{ data: stops, error }, { data: drivers }] = await Promise.all([
+    supabase
+      .from("route_stops")
+      .select("*")
+      .in("route_id", routeIds)
+      .eq("status", "fallido")
+      .order("delivered_at", { ascending: false })
+      .limit(limit),
+    driverIds.length
+      ? supabase.from("users").select("id,name,email").in("id", driverIds)
+      : Promise.resolve({
+          data: [] as Array<{ id: string; name?: string; email?: string }>,
+        }),
+  ]);
+  if (error) throw error;
+
+  const driverMap = new Map(
+    (drivers || []).map((d) => [
+      d.id,
+      String(d.name || d.email || d.id.slice(0, 8)),
+    ])
+  );
+
+  const orderIds = [...new Set((stops || []).map((s) => s.order_id))];
+  const { data: orders } = orderIds.length
+    ? await supabase.from("orders").select("id,code").in("id", orderIds)
+    : { data: [] as { id: string; code: string }[] };
+  const orderMap = new Map((orders || []).map((o) => [o.id, o.code]));
+
+  return (stops || []).map((stop) => {
+    const route = routeMap.get(stop.route_id);
+    return {
+      ...(stop as RouteStop),
+      order_code: orderMap.get(stop.order_id) || null,
+      route_code: route?.code || null,
+      route_date: route?.route_date || null,
+      driver_name: route?.driver_user_id
+        ? driverMap.get(route.driver_user_id) || null
+        : null,
+    };
+  });
+}
+
+export async function listRouteStopEvidences(
+  supabase: SupabaseClient,
+  stopId: string
+): Promise<RouteStopEvidence[]> {
+  const { data, error } = await supabase
+    .from("route_stop_evidences")
+    .select("id,stop_id,storage_path,content_type,created_at")
+    .eq("stop_id", stopId)
+    .order("created_at", { ascending: true });
+  if (error) {
+    if (/schema cache|PGRST205|does not exist/i.test(error.message)) return [];
+    throw error;
+  }
+
+  const rows = (data || []) as RouteStopEvidence[];
+  const withUrls: RouteStopEvidence[] = [];
+  for (const row of rows) {
+    const signed = await supabase.storage
+      .from("delivery-evidences")
+      .createSignedUrl(row.storage_path, 60 * 20);
+    withUrls.push({
+      ...row,
+      signed_url: signed.data?.signedUrl || null,
+    });
+  }
+  return withUrls;
 }
 
 export async function closeRoute(

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Apolo Repartidor</string>
+    <string name="title_activity_main">Apolo Repartidor</string>
+    <string name="package_name">com.apolo.repartidor</string>
+    <string name="custom_url_scheme">com.apolo.repartidor</string>
+</resources>

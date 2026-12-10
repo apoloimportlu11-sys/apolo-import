@@ -30,7 +30,7 @@ type NavItem = {
 const NAV_ITEMS: NavItem[] = [
   { href: "/logistica", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/logistica/mapa", label: "Mapa en vivo", icon: MapPinned },
-  { href: "/logistica/vendedores", label: "Vendedores", icon: Users },
+  { href: "/logistica/vendedores", label: "Personal", icon: Users },
   { href: "/logistica/cartera", label: "Cartera", icon: BriefcaseBusiness },
   // Fase C pausada: /logistica/equipos existe pero no se muestra en nav.
   { href: "/logistica/zonas", label: "Zonas", icon: Map },

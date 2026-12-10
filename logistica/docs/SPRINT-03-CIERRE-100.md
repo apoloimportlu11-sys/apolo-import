@@ -29,12 +29,39 @@ Relacionado: [ARQUITECTURA-FUNCIONAL.md](./ARQUITECTURA-FUNCIONAL.md), [SPRINT-0
 | T3 | Evidencias retry | HECHO | ~83 % |
 | T4 | Offline IndexedDB | HECHO | ~89 % |
 | T5 | Piloto checklist | HECHO (código+checklist; validación humana pendiente) | **100 %** logística (alcance sprint) |
-| H | App repartidores | HECHO (web armar/iniciar + móvil `/reparto`) | H ~65–70 % |
+| H | App repartidores | HECHO (web + fork `mobile-reparto/` + POD 021) | H ~90 % |
 
 ```text
-LOGÍSTICA CAMPO: 100 % (DoD sprint)
-SIGUIENTE: validar checklist piloto en teléfono físico
+LOGÍSTICA CAMPO: 100 % (DoD sprint) + post-cierre presencia/auditoría
+SIGUIENTE: validar checklist piloto en teléfono + SQL 020 en Supabase
 ```
+
+---
+
+## Post-cierre (mismo día) — auditoría, presencia, selfie
+
+Trabajo acordado tras el 100 % del DoD original. Doc de contrato: [VISIT-PRESENCE.md](./VISIT-PRESENCE.md). SQL: `020_visit_presence_selfie.sql`.
+
+| ID | Tarea | Estado |
+|---|---|---|
+| A | Ver ficha → `/logistica/visitas/[id]` (auditoría) | HECHO |
+| B | Evidencias: lightbox, «sin fotos», badge &lt;3 | HECHO |
+| C | Reportes Recharts + filtros fecha/vendedor/zona | HECHO |
+| D | Badges En radio / Fuera / Sin verificación (100 m) | HECHO |
+| E | Selfie check-in móvil + geocerca + override | HECHO (código; aplicar SQL 020) |
+
+### Móvil (cierra el control de campo)
+
+- [x] Mapa: CTA **Registrar** → visita del pin.
+- [x] Geocerca ~100 m: no guarda si está lejos salvo «Registrar sin verificación».
+- [x] Selfie de check-in obligatoria.
+- [x] Ruta de hoy / clientes → mapa (no editar por defecto).
+- [x] Navegar in-app OSRM (ruta más corta + ETA).
+
+### Pendiente humano
+
+- [ ] Ejecutar `logistica/sql/020_visit_presence_selfie.sql` en Supabase (si aún no).
+- [ ] Checklist piloto abajo en teléfono físico.
 
 ---
 
@@ -48,8 +75,8 @@ Deps: ninguna.
 - Mapa: CTA «Ver visitas» (no «Registrar visita»).
 - Nav: Equipos oculto (Fase C pausada; ruta `/logistica/equipos` sigue existiendo).
 
-### T2 — Reportes I — HECHO
-- `lib/logistics/field-reports.ts` + `/logistica/reportes` con KPIs hoy, outcomes, GPS %, productividad.
+### T2 — Reportes I — HECHO (ampliado post-cierre C)
+- `lib/logistics/field-reports.ts` + `/logistica/reportes`: KPIs, outcomes, **Recharts** (vendedor/zona/día, validación, GPS presencia, fotos) + filtros.
 
 ### T3 — Evidencias retry — HECHO
 - `uploadFieldVisitEvidence` con backoff + `RetryableSyncError`.
@@ -75,20 +102,18 @@ Script: `node --env-file=.env.local scripts/diagnose-today-route.mjs`
 |---|---|---|
 | 1 | Login vendedor en móvil | |
 | 2 | Ruta de hoy = cartera ∩ polígono | |
-| 3 | Navegar in-app (polilínea) | |
-| 4 | Registrar visita + checkout | |
-| 5 | Subir evidencia (online) | |
-| 6 | Modo avión → visita en cola → sync al reconectar | |
-| 7 | Hub ve visita sin botón «Nueva visita» de calle | |
+| 3 | Navegar in-app (polilínea + ETA) | |
+| 4 | Mapa → Registrar visita del pin | |
+| 5 | Registrar cerca (&lt;100 m) + selfie + fotos | |
+| 6 | Intentar lejos → bloqueo; override «sin verificación» | |
+| 7 | Admin: Ver ficha auditoría + aprobar/rechazar | |
+| 8 | Modo avión → cola → sync al reconectar | |
+| 9 | Hub sin alta de visitas de calle; reportes con charts | |
 
 ---
 
 ## Notas de avance
 
-- **S0:** documento creado. % ~70 %.
-- **T1:** L1 aplicado. % ~75 %.
-- **T2:** reportes ampliados. % ~79 %.
-- **T3:** evidencias con retry. % ~83 %.
-- **T4:** cola IndexedDB + flush. % ~89 %.
-- **T5:** checklist + código listo → **100 % logística de campo** (validación física pendiente del usuario).
-- **H:** web + móvil reparto sobre `delivery_routes`. % H ~65–70 %.
+- **S0–T5 + H:** DoD sprint cerrado en código (2026-12-09).
+- **Post-cierre A–E:** auditoría web, reportes Recharts, presencia 100 m, selfie, registrar desde mapa (commit `9134b4b`).
+- **Pendiente:** SQL 020 en Supabase + checklist piloto en teléfono.

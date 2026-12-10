@@ -1,7 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Play, Plus, RefreshCw, Truck } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  MapPin,
+  Package,
+  Play,
+  RefreshCw,
+  Truck,
+} from "lucide-react";
 import { toast } from "sonner";
 import { createBrowserSupabase } from "@/lib/supabase-client";
 import { useAdminRole } from "@/hooks/use-admin-role";
@@ -11,14 +19,25 @@ import {
   FieldLoading,
 } from "@/components/logistica/FieldState";
 import {
+  COLLECTION_METHOD_LABELS,
+  STOP_STATUS_LABELS,
+  assignRouteDriver,
   createDeliveryRoute,
+  enrichRouteStopDestinations,
+  fetchBouncedStops,
   fetchDeliveryRoutes,
+  fetchDispatchBoardOrders,
   fetchDrivers,
-  fetchOrdersReadyForRoute,
+  fetchRouteStopsDetail,
+  markOrdersReadyForDispatch,
   startRoute,
+  type BouncedStopRow,
   type DeliveryRoute,
+  type DispatchBoardOrder,
   type DriverOption,
+  type RouteStop,
 } from "@/lib/logistics/routes";
+import { ORDER_STATUS_LABELS } from "@/lib/logistics/orders";
 import { isLogisticsSchemaMissing } from "@/lib/logistics/warehouses";
 
 function todayInput() {
@@ -41,6 +60,34 @@ function formatDate(value: string | null | undefined) {
   }
 }
 
+function formatTime(value: string | null | undefined) {
+  if (!value) return "";
+  try {
+    return new Intl.DateTimeFormat("es-PE", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(value));
+  } catch {
+    return "";
+  }
+}
+
+function formatDateTime(value: string | null | undefined) {
+  if (!value) return "—";
+  try {
+    return new Intl.DateTimeFormat("es-PE", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(value));
+  } catch {
+    return value;
+  }
+}
+
+type BoardTab = "cola" | "rutas" | "rebotes";
+
 export default function LogisticaRepartoPage() {
   const supabase = useMemo(() => createBrowserSupabase(), []);
   const { role, userId, loading: roleLoading } = useAdminRole();
@@ -48,26 +95,26 @@ export default function LogisticaRepartoPage() {
     role === "admin" || role === "supervisor" || role === "repartidor";
   const canManage = role === "admin" || role === "supervisor";
 
+  const [tab, setTab] = useState<BoardTab>("cola");
+  const [boardOrders, setBoardOrders] = useState<DispatchBoardOrder[]>([]);
   const [rows, setRows] = useState<DeliveryRoute[]>([]);
-  const [readyOrders, setReadyOrders] = useState<
-    Array<{
-      id: string;
-      code: string;
-      client_name: string | null;
-      city: string | null;
-      total_units: number | null;
-    }>
-  >([]);
   const [drivers, setDrivers] = useState<DriverOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [schemaMissing, setSchemaMissing] = useState(false);
-  const [composeOpen, setComposeOpen] = useState(false);
+
   const [routeDate, setRouteDate] = useState(todayInput);
   const [driverId, setDriverId] = useState("");
   const [notes, setNotes] = useState("");
   const [selectedOrders, setSelectedOrders] = useState<string[]>([]);
+  const [cityFilter, setCityFilter] = useState("");
+  const [query, setQuery] = useState("");
+
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedStops, setExpandedStops] = useState<RouteStop[]>([]);
+  const [expandedLoading, setExpandedLoading] = useState(false);
+  const [bounces, setBounces] = useState<BouncedStopRow[]>([]);
 
   const load = useCallback(async () => {
     if (roleLoading) return;
@@ -78,23 +125,19 @@ export default function LogisticaRepartoPage() {
     setLoading(true);
     setError(null);
     try {
-      const [routes, orders, driverRows] = await Promise.all([
+      const [routes, board, driverRows, bounceRows] = await Promise.all([
         fetchDeliveryRoutes(supabase, { role, userId }),
         canManage
-          ? fetchOrdersReadyForRoute(supabase)
-          : Promise.resolve([]),
-        canManage ? fetchDrivers(supabase) : Promise.resolve([] as DriverOption[]),
+          ? fetchDispatchBoardOrders(supabase)
+          : Promise.resolve([] as DispatchBoardOrder[]),
+        canManage
+          ? fetchDrivers(supabase)
+          : Promise.resolve([] as DriverOption[]),
+        fetchBouncedStops(supabase, { days: 21, limit: 100 }),
       ]);
       setRows(routes);
-      setReadyOrders(
-        (orders || []).map((o) => ({
-          id: String(o.id),
-          code: String(o.code),
-          client_name: (o.client_name as string | null) || null,
-          city: (o.city as string | null) || null,
-          total_units: o.total_units == null ? null : Number(o.total_units),
-        }))
-      );
+      setBoardOrders(board);
+      setBounces(bounceRows);
       setDrivers(
         (driverRows || []).filter(
           (d) => d.role === "repartidor" || d.role === "admin"
@@ -106,8 +149,10 @@ export default function LogisticaRepartoPage() {
       if (isLogisticsSchemaMissing(err)) {
         setSchemaMissing(true);
         setRows([]);
+        setBoardOrders([]);
+        setBounces([]);
       } else {
-        setError(err.message || "No se pudieron cargar rutas de reparto");
+        setError(err.message || "No se pudo cargar el centro de reparto");
       }
     } finally {
       setLoading(false);
@@ -118,31 +163,108 @@ export default function LogisticaRepartoPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!roleLoading && role === "repartidor") setTab("rutas");
+  }, [role, roleLoading]);
+
+  const cities = useMemo(() => {
+    const set = new Set<string>();
+    for (const order of boardOrders) {
+      const city = (order.city || "").trim();
+      if (city) set.add(city);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, "es"));
+  }, [boardOrders]);
+
+  const filteredOrders = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return boardOrders.filter((order) => {
+      if (cityFilter && (order.city || "").trim() !== cityFilter) return false;
+      if (!q) return true;
+      const hay = [
+        order.code,
+        order.client_name,
+        order.city,
+        order.seller_name,
+        order.phone,
+        ...order.lines.map((l) => l.product_name),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [boardOrders, cityFilter, query]);
+
+  const pendingCount = boardOrders.filter(
+    (o) => o.status === "confirmado" || o.status === "en_preparacion"
+  ).length;
+  const readyCount = boardOrders.filter(
+    (o) => o.status === "listo_despacho"
+  ).length;
+  const todayRoutes = rows.filter((r) => r.route_date === todayInput());
+  const inProgressToday = todayRoutes.filter(
+    (r) => r.status === "en_curso"
+  ).length;
+
   function toggleOrder(id: string) {
     setSelectedOrders((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
   }
 
-  async function handleCreate() {
+  function selectVisible() {
+    setSelectedOrders(filteredOrders.map((o) => o.id));
+  }
+
+  async function handleMarkReady(ids: string[]) {
+    if (!canManage || !userId || !ids.length) return;
+    setSaving(true);
+    try {
+      const result = await markOrdersReadyForDispatch(supabase, {
+        orderIds: ids,
+        actorId: userId,
+      });
+      toast.success(
+        result.updated
+          ? `${result.updated} pedido(s) listos para ruta`
+          : "Ya estaban listos"
+      );
+      setSelectedOrders([]);
+      await load();
+    } catch (e: unknown) {
+      toast.error(
+        e instanceof Error ? e.message : "No se pudo alistar el pedido"
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCreateRoute() {
     if (!canManage || !userId) return;
     if (!selectedOrders.length) {
-      toast.error("Selecciona al menos un pedido listo");
+      toast.error("Selecciona al menos un pedido");
+      return;
+    }
+    if (!driverId) {
+      toast.error("Elige un repartidor");
       return;
     }
     setSaving(true);
     try {
       const route = await createDeliveryRoute(supabase, {
         routeDate,
-        driverUserId: driverId || null,
+        driverUserId: driverId,
         notes: notes || null,
         createdBy: userId,
         orderIds: selectedOrders,
+        promoteToReady: true,
       });
-      toast.success(`Ruta ${route.code} creada`);
-      setComposeOpen(false);
+      toast.success(`Ruta ${route.code} creada · ${selectedOrders.length} paradas`);
       setSelectedOrders([]);
       setNotes("");
+      setTab("rutas");
       await load();
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "No se pudo crear la ruta");
@@ -155,8 +277,13 @@ export default function LogisticaRepartoPage() {
     if (!canManage) return;
     setSaving(true);
     try {
+      const geo = await enrichRouteStopDestinations(supabase, route.id);
       await startRoute(supabase, { routeId: route.id, actorId: userId });
-      toast.success(`${route.code} en curso`);
+      toast.success(
+        geo.updated
+          ? `${route.code} en curso · ${geo.updated} parada(s) con GPS`
+          : `${route.code} en curso · visible en la app del repartidor`
+      );
       await load();
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "No se pudo iniciar");
@@ -165,130 +292,90 @@ export default function LogisticaRepartoPage() {
     }
   }
 
+  async function handleEnrichGps(route: DeliveryRoute) {
+    if (!canManage) return;
+    setSaving(true);
+    try {
+      const geo = await enrichRouteStopDestinations(supabase, route.id);
+      toast.success(
+        geo.updated
+          ? `${geo.updated} parada(s) geocodificadas`
+          : "No había paradas sin GPS o no se pudo resolver"
+      );
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "No se pudo geocodificar");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAssignDriver(route: DeliveryRoute, nextDriver: string) {
+    if (!canManage) return;
+    setSaving(true);
+    try {
+      await assignRouteDriver(supabase, {
+        routeId: route.id,
+        driverUserId: nextDriver || null,
+      });
+      toast.success("Repartidor actualizado");
+      await load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "No se pudo asignar");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleExpand(route: DeliveryRoute) {
+    if (expandedId === route.id) {
+      setExpandedId(null);
+      setExpandedStops([]);
+      return;
+    }
+    setExpandedId(route.id);
+    setExpandedLoading(true);
+    try {
+      const stops = await fetchRouteStopsDetail(supabase, route.id);
+      setExpandedStops(stops);
+    } catch (e: unknown) {
+      toast.error(
+        e instanceof Error ? e.message : "No se pudieron cargar las paradas"
+      );
+      setExpandedStops([]);
+    } finally {
+      setExpandedLoading(false);
+    }
+  }
+
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto max-w-5xl space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--logistica-accent)]">
-            Fase H · despacho
+            Centro de despacho
           </p>
           <h1 className="mt-1.5 font-heading text-2xl font-bold tracking-tight">
             Reparto
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-[var(--logistica-muted)]">
-            Asigna pedidos listos a una ruta, elige repartidor e inicia el
-            recorrido. El móvil del repartidor marca entregas.
+            De pedidos de campo a ruta del repartidor: alista, asigna, inicia y
+            revisa cobros, destinatarios y evidencias.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="inline-flex items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 py-2 text-sm font-medium"
-          >
-            <RefreshCw className="size-4" />
-            Actualizar
-          </button>
-          {canManage ? (
-            <button
-              type="button"
-              onClick={() => setComposeOpen((v) => !v)}
-              className="inline-flex items-center gap-2 rounded-md bg-[var(--logistica-red)] px-3 py-2 text-sm font-semibold text-white"
-            >
-              <Plus className="size-4" />
-              {composeOpen ? "Cerrar" : "Nueva ruta"}
-            </button>
-          ) : null}
-        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="inline-flex items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 py-2 text-sm font-medium"
+        >
+          <RefreshCw className="size-4" />
+          Actualizar
+        </button>
       </header>
 
       {error ? <FieldError message={error} onRetry={() => void load()} /> : null}
 
-      {composeOpen && canManage ? (
-        <section className="space-y-3 rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
-          <h2 className="font-heading text-base font-semibold">Armar ruta</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm">
-              <span className="mb-1 block font-medium">Fecha</span>
-              <input
-                type="date"
-                value={routeDate}
-                onChange={(e) => setRouteDate(e.target.value)}
-                className="h-10 w-full rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] px-3"
-              />
-            </label>
-            <label className="text-sm">
-              <span className="mb-1 block font-medium">Repartidor</span>
-              <select
-                value={driverId}
-                onChange={(e) => setDriverId(e.target.value)}
-                className="h-10 w-full rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] px-3"
-              >
-                <option value="">Sin asignar aún</option>
-                {drivers.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium">Notas</span>
-            <input
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="h-10 w-full rounded-md border border-[var(--logistica-line)] px-3"
-              placeholder="Opcional"
-            />
-          </label>
-          <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--logistica-muted)]">
-              Pedidos listos ({readyOrders.length})
-            </p>
-            {readyOrders.length === 0 ? (
-              <p className="text-sm text-[var(--logistica-muted)]">
-                No hay pedidos en estado listo_despacho sin ruta.
-              </p>
-            ) : (
-              <ul className="max-h-56 space-y-1 overflow-y-auto rounded-md border border-[var(--logistica-line)] p-2">
-                {readyOrders.map((order) => (
-                  <li key={order.id}>
-                    <label className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-[var(--logistica-subtle)]">
-                      <input
-                        type="checkbox"
-                        checked={selectedOrders.includes(order.id)}
-                        onChange={() => toggleOrder(order.id)}
-                        className="mt-1"
-                      />
-                      <span>
-                        <span className="font-semibold">{order.code}</span>
-                        {" · "}
-                        {order.client_name || "Cliente"}
-                        {order.city ? ` · ${order.city}` : ""}
-                        {order.total_units != null
-                          ? ` · ${order.total_units} u`
-                          : ""}
-                      </span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <button
-            type="button"
-            disabled={saving || selectedOrders.length === 0}
-            onClick={() => void handleCreate()}
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-[var(--logistica-red)] px-3 text-sm font-semibold text-white disabled:opacity-50"
-          >
-            Crear ruta ({selectedOrders.length})
-          </button>
-        </section>
-      ) : null}
-
       {roleLoading || loading ? (
-        <FieldLoading label="Cargando reparto…" />
+        <FieldLoading label="Cargando centro de reparto…" />
       ) : !canSee ? (
         <FieldEmpty
           title="Sin acceso"
@@ -297,61 +384,575 @@ export default function LogisticaRepartoPage() {
       ) : schemaMissing ? (
         <FieldEmpty
           title="Sin tablas de reparto"
-          description="No hay `delivery_routes` accesible en este entorno."
-        />
-      ) : rows.length === 0 ? (
-        <FieldEmpty
-          title="Sin rutas de entrega"
-          description="Crea una ruta con pedidos listos para despacho."
+          description="No hay delivery_routes accesible en este entorno."
         />
       ) : (
-        <section className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)]">
-          <header className="flex items-center gap-2 border-b border-[var(--logistica-line)] px-4 py-3">
-            <Truck className="size-4 text-[var(--logistica-primary)]" />
-            <h2 className="font-heading text-sm font-semibold">
-              Rutas recientes · {rows.length}
-            </h2>
-          </header>
-          <ul className="divide-y divide-[var(--logistica-line)]">
-            {rows.map((route) => (
-              <li
-                key={route.id}
-                className="flex flex-wrap items-start justify-between gap-3 px-4 py-3"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[var(--logistica-ink)]">
-                    {route.code || route.id.slice(0, 8)}
-                    <span className="ml-2 text-xs font-medium text-[var(--logistica-muted)]">
-                      {route.status || "—"}
-                    </span>
-                  </p>
-                  <p className="mt-0.5 text-xs text-[var(--logistica-muted)]">
-                    {formatDate(route.route_date)}
-                    {route.driver_name ? ` · ${route.driver_name}` : " · sin repartidor"}
-                    {route.warehouse_name ? ` · ${route.warehouse_name}` : ""}
-                  </p>
+        <>
+          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Kpi
+              icon={Package}
+              label="Por alistar"
+              value={pendingCount}
+              hint="Confirmados / en preparación"
+            />
+            <Kpi
+              icon={CheckCircle2}
+              label="Listos para ruta"
+              value={readyCount}
+              hint="Sin asignar aún"
+            />
+            <Kpi
+              icon={Truck}
+              label="Rutas hoy"
+              value={todayRoutes.length}
+              hint={`${inProgressToday} en curso`}
+            />
+            <Kpi
+              icon={AlertTriangle}
+              label="Rebotes"
+              value={bounces.length}
+              hint="Últimos 21 días"
+            />
+          </section>
+
+          <div className="flex flex-wrap gap-2">
+            {canManage ? (
+              <TabButton
+                active={tab === "cola"}
+                onClick={() => setTab("cola")}
+                label={`Cola de pedidos (${boardOrders.length})`}
+              />
+            ) : null}
+            <TabButton
+              active={tab === "rutas"}
+              onClick={() => setTab("rutas")}
+              label={`Rutas (${rows.length})`}
+            />
+            <TabButton
+              active={tab === "rebotes"}
+              onClick={() => setTab("rebotes")}
+              label={`Rebotes (${bounces.length})`}
+            />
+          </div>
+
+          {tab === "cola" && canManage ? (
+            <section className="space-y-4">
+              <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
+                <h2 className="font-heading text-base font-semibold">
+                  Armar ruta de despacho
+                </h2>
+                <p className="mt-1 text-xs text-[var(--logistica-muted)]">
+                  Puedes seleccionar pedidos aún en confirmado: al crear la ruta
+                  se marcan listos y se asignan al repartidor.
+                </p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm">
+                    <span className="mb-1 block font-medium">Fecha</span>
+                    <input
+                      type="date"
+                      value={routeDate}
+                      onChange={(e) => setRouteDate(e.target.value)}
+                      className="h-10 w-full rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] px-3"
+                    />
+                  </label>
+                  <label className="text-sm">
+                    <span className="mb-1 block font-medium">Repartidor</span>
+                    <select
+                      value={driverId}
+                      onChange={(e) => setDriverId(e.target.value)}
+                      className="h-10 w-full rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] px-3"
+                    >
+                      <option value="">Selecciona repartidor</option>
+                      {drivers.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                          {d.role === "repartidor" ? "" : ` · ${d.role}`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
-                <div className="flex items-center gap-2">
-                  <p className="shrink-0 text-xs tabular-nums text-[var(--logistica-muted)]">
-                    {route.stops_done ?? 0}/{route.stops_count ?? 0} paradas
-                  </p>
-                  {canManage && route.status === "planificada" ? (
+                <label className="mt-3 block text-sm">
+                  <span className="mb-1 block font-medium">Notas de ruta</span>
+                  <input
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    className="h-10 w-full rounded-md border border-[var(--logistica-line)] px-3"
+                    placeholder="Ej. El Tambo · mañana"
+                  />
+                </label>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={saving || selectedOrders.length === 0 || !driverId}
+                    onClick={() => void handleCreateRoute()}
+                    className="inline-flex h-10 items-center gap-2 rounded-md bg-[var(--logistica-red)] px-3 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    <Truck className="size-4" />
+                    Crear ruta e iniciar despacho ({selectedOrders.length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving || selectedOrders.length === 0}
+                    onClick={() => void handleMarkReady(selectedOrders)}
+                    className="inline-flex h-10 items-center gap-2 rounded-md border border-[var(--logistica-line)] px-3 text-sm font-medium disabled:opacity-50"
+                  >
+                    Solo marcar listos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={selectVisible}
+                    className="inline-flex h-10 items-center rounded-md border border-[var(--logistica-line)] px-3 text-sm"
+                  >
+                    Seleccionar visibles
+                  </button>
+                  {selectedOrders.length ? (
                     <button
                       type="button"
-                      disabled={saving}
-                      onClick={() => void handleStart(route)}
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--logistica-line)] px-2 py-1 text-xs font-semibold"
+                      onClick={() => setSelectedOrders([])}
+                      className="inline-flex h-10 items-center rounded-md px-3 text-sm text-[var(--logistica-muted)]"
                     >
-                      <Play className="size-3.5" />
-                      Iniciar
+                      Limpiar
                     </button>
                   ) : null}
                 </div>
-              </li>
-            ))}
-          </ul>
-        </section>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Buscar código, local, producto, vendedor…"
+                  className="h-10 min-w-[220px] flex-1 rounded-md border border-[var(--logistica-line)] px-3 text-sm"
+                />
+                <select
+                  value={cityFilter}
+                  onChange={(e) => setCityFilter(e.target.value)}
+                  className="h-10 rounded-md border border-[var(--logistica-line)] px-3 text-sm"
+                >
+                  <option value="">Todas las zonas/ciudades</option>
+                  {cities.map((city) => (
+                    <option key={city} value={city}>
+                      {city}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {filteredOrders.length === 0 ? (
+                <FieldEmpty
+                  title="Sin pedidos pendientes de despacho"
+                  description="Cuando el vendedor registre ventas en la app, aparecen aquí para alistar y asignar al repartidor."
+                />
+              ) : (
+                <ul className="space-y-2">
+                  {filteredOrders.map((order) => {
+                    const selected = selectedOrders.includes(order.id);
+                    return (
+                      <li key={order.id}>
+                        <label
+                          className={`flex cursor-pointer gap-3 rounded-md border px-3 py-3 transition-colors ${
+                            selected
+                              ? "border-[var(--logistica-red)] bg-[var(--logistica-subtle)]"
+                              : "border-[var(--logistica-line)] bg-[var(--logistica-surface)]"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            checked={selected}
+                            onChange={() => toggleOrder(order.id)}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-semibold text-[var(--logistica-ink)]">
+                                  {order.code}
+                                  <span className="ml-2 text-xs font-medium text-[var(--logistica-muted)]">
+                                    {ORDER_STATUS_LABELS[order.status] ||
+                                      order.status}
+                                  </span>
+                                  {order.is_field ? (
+                                    <span className="ml-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--logistica-accent)]">
+                                      Campo
+                                    </span>
+                                  ) : null}
+                                </p>
+                                <p className="mt-0.5 text-sm text-[var(--logistica-ink)]">
+                                  {order.client_name || "Cliente"}
+                                  {order.city ? (
+                                    <span className="text-[var(--logistica-muted)]">
+                                      {" "}
+                                      · <MapPin className="inline size-3" />{" "}
+                                      {order.city}
+                                    </span>
+                                  ) : null}
+                                </p>
+                              </div>
+                              <p className="text-xs tabular-nums text-[var(--logistica-muted)]">
+                                {order.total_units != null
+                                  ? `${order.total_units} u`
+                                  : ""}
+                                {order.created_at
+                                  ? ` · ${formatTime(order.created_at)}`
+                                  : ""}
+                              </p>
+                            </div>
+                            <p className="mt-1 text-xs text-[var(--logistica-muted)]">
+                              {order.seller_name
+                                ? `Vendedor: ${order.seller_name}`
+                                : "Sin vendedor"}
+                              {order.phone ? ` · ${order.phone}` : ""}
+                            </p>
+                            {order.lines.length ? (
+                              <ul className="mt-2 space-y-0.5 border-t border-[var(--logistica-line)] pt-2 text-xs text-[var(--logistica-ink)]">
+                                {order.lines.map((line, idx) => (
+                                  <li key={`${order.id}-${idx}`}>
+                                    <strong>×{line.quantity}</strong>{" "}
+                                    {[line.brand, line.product_name]
+                                      .filter(Boolean)
+                                      .join(" ")}
+                                    {line.presentation_label
+                                      ? ` · ${line.presentation_label}`
+                                      : ""}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="mt-2 text-xs text-[var(--logistica-muted)]">
+                                Sin líneas de producto
+                              </p>
+                            )}
+                          </div>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          ) : null}
+
+          {tab === "cola" && !canManage ? (
+            <FieldEmpty
+              title="Vista de repartidor"
+              description="Tus rutas asignadas están en la pestaña Rutas. El armado lo hace admin/supervisor."
+            />
+          ) : null}
+
+          {tab === "rutas" ? (
+            <section className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)]">
+              <header className="flex items-center gap-2 border-b border-[var(--logistica-line)] px-4 py-3">
+                <Truck className="size-4 text-[var(--logistica-primary)]" />
+                <h2 className="font-heading text-sm font-semibold">
+                  Rutas · {rows.length}
+                </h2>
+              </header>
+              {rows.length === 0 ? (
+                <div className="p-4">
+                  <FieldEmpty
+                    title="Sin rutas todavía"
+                    description="Arma la primera desde la cola de pedidos."
+                  />
+                </div>
+              ) : (
+                <ul className="divide-y divide-[var(--logistica-line)]">
+                  {rows.map((route) => (
+                    <li key={route.id} className="px-4 py-3">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <button
+                          type="button"
+                          className="min-w-0 text-left"
+                          onClick={() => void toggleExpand(route)}
+                        >
+                          <p className="text-sm font-semibold text-[var(--logistica-ink)]">
+                            {route.code || route.id.slice(0, 8)}
+                            <span className="ml-2 text-xs font-medium text-[var(--logistica-muted)]">
+                              {route.status || "—"}
+                            </span>
+                          </p>
+                          <p className="mt-0.5 text-xs text-[var(--logistica-muted)]">
+                            {formatDate(route.route_date)}
+                            {route.driver_name
+                              ? ` · ${route.driver_name}`
+                              : " · sin repartidor"}
+                            <span className="ml-1 text-[var(--logistica-accent)]">
+                              {expandedId === route.id
+                                ? "· ocultar paradas"
+                                : "· ver POD / paradas"}
+                            </span>
+                          </p>
+                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="shrink-0 text-xs tabular-nums text-[var(--logistica-muted)]">
+                            {route.stops_done ?? 0}/{route.stops_count ?? 0}{" "}
+                            paradas
+                          </p>
+                          {canManage ? (
+                            <select
+                              value={route.driver_user_id || ""}
+                              disabled={saving || route.status === "cerrada"}
+                              onChange={(e) =>
+                                void handleAssignDriver(route, e.target.value)
+                              }
+                              className="h-8 rounded-md border border-[var(--logistica-line)] px-2 text-xs"
+                            >
+                              <option value="">Sin repartidor</option>
+                              {drivers.map((d) => (
+                                <option key={d.id} value={d.id}>
+                                  {d.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : null}
+                          {canManage ? (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => void handleEnrichGps(route)}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--logistica-line)] px-2 py-1 text-xs font-semibold disabled:opacity-50"
+                            >
+                              <MapPin className="size-3.5" />
+                              GPS
+                            </button>
+                          ) : null}
+                          {canManage && route.status === "planificada" ? (
+                            <button
+                              type="button"
+                              disabled={saving || !route.driver_user_id}
+                              onClick={() => void handleStart(route)}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--logistica-line)] px-2 py-1 text-xs font-semibold disabled:opacity-50"
+                            >
+                              <Play className="size-3.5" />
+                              Iniciar
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                      {expandedId === route.id ? (
+                        <div className="mt-3 space-y-2 rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-subtle)] p-3">
+                          {expandedLoading ? (
+                            <p className="text-xs text-[var(--logistica-muted)]">
+                              Cargando paradas…
+                            </p>
+                          ) : expandedStops.length === 0 ? (
+                            <p className="text-xs text-[var(--logistica-muted)]">
+                              Sin paradas.
+                            </p>
+                          ) : (
+                            expandedStops.map((stop) => (
+                              <StopPodCard key={stop.id} stop={stop} />
+                            ))
+                          )}
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : null}
+
+          {tab === "rebotes" ? (
+            <section className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)]">
+              <header className="flex items-center gap-2 border-b border-[var(--logistica-line)] px-4 py-3">
+                <AlertTriangle className="size-4 text-[var(--logistica-accent)]" />
+                <h2 className="font-heading text-sm font-semibold">
+                  Rebotes · {bounces.length}
+                </h2>
+              </header>
+              {bounces.length === 0 ? (
+                <div className="p-4">
+                  <FieldEmpty
+                    title="Sin rebotes recientes"
+                    description="Cuando el repartidor registre un rebote, aparecerá aquí con hora y motivo."
+                  />
+                </div>
+              ) : (
+                <ul className="divide-y divide-[var(--logistica-line)]">
+                  {bounces.map((stop) => (
+                    <li key={stop.id} className="px-4 py-3 text-sm">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-[var(--logistica-ink)]">
+                            {stop.client_name || "Cliente"}
+                            <span className="ml-2 text-xs font-medium text-[var(--logistica-muted)]">
+                              {stop.order_code || stop.order_id.slice(0, 8)}
+                            </span>
+                          </p>
+                          <p className="mt-0.5 text-xs text-[var(--logistica-muted)]">
+                            {stop.route_code || "Ruta"}
+                            {stop.route_date
+                              ? ` · ${formatDate(stop.route_date)}`
+                              : ""}
+                            {stop.driver_name
+                              ? ` · ${stop.driver_name}`
+                              : ""}
+                            {stop.city ? ` · ${stop.city}` : ""}
+                          </p>
+                        </div>
+                        <p className="text-xs tabular-nums text-[var(--logistica-muted)]">
+                          {formatDateTime(stop.delivered_at)}
+                        </p>
+                      </div>
+                      <p className="mt-2 text-sm text-[var(--logistica-ink)]">
+                        Motivo:{" "}
+                        <strong>
+                          {stop.bounce_reason ||
+                            stop.failed_reason ||
+                            "Sin detalle"}
+                        </strong>
+                      </p>
+                      {stop.pod_notes ? (
+                        <p className="mt-1 text-xs text-[var(--logistica-muted)]">
+                          Notas: {stop.pod_notes}
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : null}
+        </>
       )}
     </div>
+  );
+}
+
+function StopPodCard({ stop }: { stop: RouteStop }) {
+  const statusLabel =
+    STOP_STATUS_LABELS[stop.status as keyof typeof STOP_STATUS_LABELS] ||
+    stop.status;
+  const closed =
+    stop.status === "entregado" ||
+    stop.status === "parcial" ||
+    stop.status === "fallido";
+
+  return (
+    <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] px-3 py-2 text-xs">
+      <p className="font-semibold text-[var(--logistica-ink)]">
+        #{stop.sequence} · {stop.client_name || "Cliente"}
+        <span className="ml-2 font-medium text-[var(--logistica-muted)]">
+          {statusLabel}
+        </span>
+      </p>
+      <p className="mt-0.5 text-[var(--logistica-muted)]">
+        {stop.order_code || stop.order_id.slice(0, 8)}
+        {stop.city ? ` · ${stop.city}` : ""}
+        {stop.evidence_count ? ` · ${stop.evidence_count} foto(s)` : ""}
+      </p>
+      {closed ? (
+        <p className="mt-1 tabular-nums text-[var(--logistica-ink)]">
+          Cierre: {formatDateTime(stop.delivered_at)}
+          {stop.arrival_meters != null
+            ? ` · a ${Math.round(Number(stop.arrival_meters))} m`
+            : ""}
+          {stop.stock_applied_at ? " · stock descontado" : null}
+        </p>
+      ) : null}
+      {stop.received_by_name ? (
+        <p className="mt-1 text-[var(--logistica-ink)]">
+          Recibió: {stop.received_by_name}
+          {stop.received_by_doc ? ` · Doc ${stop.received_by_doc}` : ""}
+          {stop.received_by_relation
+            ? ` (${stop.received_by_relation})`
+            : ""}
+        </p>
+      ) : null}
+      {stop.collection_method ? (
+        <p className="text-[var(--logistica-ink)]">
+          Cobro:{" "}
+          {COLLECTION_METHOD_LABELS[stop.collection_method] ||
+            stop.collection_method}
+          {stop.collection_amount != null
+            ? ` · S/ ${stop.collection_amount}`
+            : ""}
+        </p>
+      ) : null}
+      {stop.bounce_reason || stop.failed_reason ? (
+        <p className="text-[var(--logistica-ink)]">
+          Rebote: {stop.bounce_reason || stop.failed_reason}
+        </p>
+      ) : null}
+      {stop.pod_notes ? (
+        <p className="mt-1 text-[var(--logistica-muted)]">
+          Notas: {stop.pod_notes}
+        </p>
+      ) : null}
+      {stop.evidences && stop.evidences.length > 0 ? (
+        <div className="mt-2 flex gap-2 overflow-x-auto">
+          {stop.evidences.map((ev) =>
+            ev.signed_url ? (
+              <a
+                key={ev.id}
+                href={ev.signed_url}
+                target="_blank"
+                rel="noreferrer"
+                className="shrink-0"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={ev.signed_url}
+                  alt="Evidencia POD"
+                  className="size-16 rounded object-cover"
+                />
+              </a>
+            ) : null
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Kpi({
+  icon: Icon,
+  label,
+  value,
+  hint,
+}: {
+  icon: typeof Package;
+  label: string;
+  value: number;
+  hint: string;
+}) {
+  return (
+    <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] px-4 py-3">
+      <div className="flex items-center gap-2 text-[var(--logistica-muted)]">
+        <Icon className="size-4" />
+        <span className="text-xs font-semibold uppercase tracking-wide">
+          {label}
+        </span>
+      </div>
+      <p className="mt-1 font-heading text-2xl font-bold tabular-nums">
+        {value}
+      </p>
+      <p className="text-xs text-[var(--logistica-muted)]">{hint}</p>
+    </div>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  label,
+}: {
+  active: boolean;
+  onClick: () => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex h-9 items-center rounded-full px-3 text-xs font-semibold ${
+        active
+          ? "bg-[var(--logistica-red)] text-white"
+          : "border border-[var(--logistica-line)] text-[var(--logistica-ink)]"
+      }`}
+    >
+      {label}
+    </button>
   );
 }

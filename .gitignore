@@ -53,3 +53,15 @@ next-env.d.ts
 /mobile/android/local.properties
 /mobile/android/captures/
 /mobile/*.keystore
+
+# mobile-reparto (Capacitor / Vite)
+/mobile-reparto/node_modules/
+/mobile-reparto/dist/
+/mobile-reparto/.env
+/mobile-reparto/.env.*
+!/mobile-reparto/.env.example
+/mobile-reparto/android/.gradle/
+/mobile-reparto/android/**/build/
+/mobile-reparto/android/local.properties
+/mobile-reparto/android/captures/
+/mobile-reparto/*.keystore

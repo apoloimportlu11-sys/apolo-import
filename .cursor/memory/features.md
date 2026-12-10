@@ -1,6 +1,8 @@
 # Features
 
 ## Completed
+- Centro de despacho `/logistica/reparto` (2026-12-10): cola + rutas + **Rebotes**; POD expandido (hora, receptor, cobro, fotos, stock). Geocerca móvil ~120 m; cierre API `delivery/close` descuenta inventario (`delivery_salida`) si no hubo picking. SQL `021`–`024`.
+- App Apolo Repartidor `mobile-reparto/` (2026-12-09): fork de `mobile/` sin tocar vendedor. Ruta del día, POD entrega/rebote/cobro/destinatario/fotos + geocerca. SQL `021`/`021b`/`023`/`024`. Dev `:5174`.
 - Fase F.1 visitas (2026-12-08): checkout/validación/evidencias live (checklist 018 12/12). UI `/logistica/visitas` + `VisitEvidencePanel`. Sync móvil = F.2.
 - Fase C.1 equipos (2026-12-08): SQL `016` live. UI `/logistica/equipos`.
 - Fase C.2 team-scope (2026-12-08): `017a–d` aplicados en vivo (checklist 8/8). `is_crm_manager` solo admin; supervisor acotado por equipo.
@@ -60,7 +62,7 @@
 
 ## Planned
 - **Cartera filtrada por zona (2026-12-09)** — en `/logistica/zonas` siempre se ven todos los locales con GPS; en `/logistica/cartera` solo se pueden añadir locales dentro del polígono del vendedor.
-- **Sprint 03 cierre 100% + H (2026-12-09)** — L1 hub solo monitoreo; reportes I; evidencias retry + cola IndexedDB; checklist piloto; reparto web armar/iniciar + móvil `/reparto`. Docs: `SPRINT-03-CIERRE-100.md`, `FASE-H-REPARTO.md`.
+- **Sprint 03 cierre 100% + H + post-cierre A–E (2026-12-09)** — L1 hub; reportes Recharts; evidencias/offline; checklist piloto; H reparto; auditoría `/visitas/[id]`; presencia 100 m + selfie (SQL 020). Docs: `SPRINT-03-CIERRE-100.md`, `SPRINT-02`, `VISIT-PRESENCE.md`, `FASE-H-REPARTO.md`.
 - **Zonas: pines al trazar + delete real (2026-12-09)** — `/logistica/zonas` muestra todos los establecimientos con GPS al dibujar; eliminar zona = DELETE + cascade de assignments (cartera intacta).
 - **Auditoría + presencia + reportes + móvil (2026-12-09)** — A/B/C/D web + móvil: mapa CTA Registrar; geocerca 100 m + «sin verificación»; selfie check-in obligatoria; SQL `020_visit_presence_selfie.sql`. Doc: `VISIT-PRESENCE.md`.
 - **UX móvil ruta/clientes/visita (2026-12-09)** — Ruta de hoy → `/mapa?cliente=` (no editar); Clientes → mapa + Editar/Navegar; OSRM `alternatives` elige la más corta + ETA; `VisitForm` con `?cliente=` fija el local (sin selector de otros) + resultados claros + fotos/cola offline.

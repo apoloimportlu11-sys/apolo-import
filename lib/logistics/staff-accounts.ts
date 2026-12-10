@@ -10,7 +10,7 @@ export type StaffFieldRole = (typeof STAFF_FIELD_ROLES)[number];
 
 export function assignableFieldRoles(actor: StaffRole): StaffFieldRole[] {
   if (actor === "admin") return ["vendor", "supervisor", "repartidor"];
-  if (actor === "supervisor") return ["vendor"];
+  if (actor === "supervisor") return ["vendor", "repartidor"];
   return [];
 }
 

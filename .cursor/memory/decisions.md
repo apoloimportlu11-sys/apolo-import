@@ -1,5 +1,20 @@
 # Decisions
 
+## [DEC-018] Entrega solo en radio + stock al cerrar POD
+- **Date**: 2026-12-10
+- **Choice**: Geocerca ~120 m en app repartidor; cierre vía `/api/logistica/delivery/close` (Bearer) con service role para descontar stock (`delivery_salida`). Si ya hubo picking completado, no se vuelve a descontar. Hub `/logistica/reparto` muestra POD (hora, cobro, fotos) + pestaña Rebotes.
+- **Reason**: Evitar registro remoto; alinear inventario admin/logística con entrega real
+- **Trade-offs**: Requiere GPS destino; API Next accesible desde Vite (`VITE_LOGISTICA_API_URL`)
+- **Files affected**: `mobile-reparto/**`, `app/api/logistica/delivery/close`, `lib/logistics/delivery-*.ts`, `024_delivery_geofence_stock.sql`, `app/logistica/reparto/page.tsx`
+
+## [DEC-017] App repartidor = fork de mobile/, no nueva desde cero
+- **Date**: 2026-12-09
+- **Choice**: `mobile-reparto/` (Capacitor `com.apolo.repartidor`) copiado de `mobile/`; `mobile/` se mantiene intacto
+- **Reason**: Reutilizar auth/shell/mapa; separar identidad y superficie de vendedor vs reparto
+- **Alternatives**: App greenfield; modo rol dentro de la misma app
+- **Trade-offs**: Dos proyectos a mantener; sync de patrones UI a mano
+- **Files affected**: `mobile-reparto/**`, `logistica/sql/021*.sql`, `lib/logistics/routes.ts`
+
 ## [DEC-016] Identidad Git: whoami-next-code
 - **Date**: 2026-12-08
 - **Choice**: Commits y pushes de este repo siempre como `whoami-next-code` (`whoami-next-code@users.noreply.github.com`)

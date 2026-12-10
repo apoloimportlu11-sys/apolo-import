@@ -27,6 +27,12 @@ function normalizeZone(zone: string) {
   return zone;
 }
 
+function normalizeCity(city: string) {
+  if (/^huancato$/i.test(city)) return "Huancayo";
+  if (/^huancaio$/i.test(city)) return "Huancayo";
+  return city;
+}
+
 /**
  * Consultas cortas y ordenadas: 1 calle → 1 zona → 1 ciudad.
  * Nominatim en Huancayo rara vez resuelve número de calle.
@@ -35,7 +41,8 @@ export function buildGeocodeQueries(input: GeocodeQueryInput): string[] {
   const address = clean(input.address);
   const zoneRaw = clean(input.zone);
   const zone = zoneRaw ? normalizeZone(zoneRaw) : "";
-  const city = clean(input.city);
+  const cityRaw = clean(input.city);
+  const city = cityRaw ? normalizeCity(cityRaw) : "";
   const queries: string[] = [];
 
   const push = (parts: string[]) => {
@@ -50,6 +57,9 @@ export function buildGeocodeQueries(input: GeocodeQueryInput): string[] {
     push([zone, "Huancayo", "Junín", "Perú"]);
   }
   if (city && city.toLowerCase() !== "huancayo") {
+    push([city, "Junín", "Perú"]);
+  }
+  if (city) {
     push([city, "Perú"]);
   }
   push(["Huancayo", "Junín", "Perú"]);

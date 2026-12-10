@@ -11,7 +11,7 @@ export default function ActivarCuentaPage() {
           Ahí confirmas tu teléfono y subes la foto. El nombre y el DNI ya están en la ficha y no se editan.
         </p>
         <p className="mt-3 text-sm leading-relaxed text-[var(--logistica-muted)]">
-          Si perdiste la clave, pide una nueva en Vendedores. La anterior deja de servir.
+          Si perdiste la clave, pide una nueva en Personal. La anterior deja de servir.
         </p>
         <Link
           href="/logistica/login"

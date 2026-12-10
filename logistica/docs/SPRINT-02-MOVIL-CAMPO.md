@@ -1,9 +1,9 @@
 # Sprint móvil — plan de trabajo activo (campo)
 
 **Fecha acuerdo:** 2026-12-08  
-**Estado:** plan activo — pasos **1–3 en código web** (cartera en `/logistica/cartera`); validar piloto móvil con cartera asignada.  
-**Contexto resuelto:** mapa del vendedor + zona de cobertura (Z6 / G1–G3).  
-**Fuera de este bloque:** reparto, picking avanzado, offline SQLite completo.
+**Estado:** pasos **1–3 + M2 visitas + presencia/selfie** en código; validar piloto en dispositivo.  
+**Contexto resuelto:** mapa del vendedor + zona de cobertura (Z6 / G1–G3) + geocerca/selfie (ver Sprint 03 post-cierre).  
+**Cierre operativo:** [SPRINT-03-CIERRE-100.md](./SPRINT-03-CIERRE-100.md), [VISIT-PRESENCE.md](./VISIT-PRESENCE.md).
 
 Relacionado: [VISION-MONITOREO-VS-CAMPO.md](./VISION-MONITOREO-VS-CAMPO.md), DEC-014, [SPRINT-01-ZONAS-TRAZA.md](./SPRINT-01-ZONAS-TRAZA.md).
 
@@ -63,6 +63,14 @@ Si la app dice que no hay locales en el trazo, revisar en orden:
 
 Script: `node --env-file=.env.local scripts/diagnose-today-route.mjs`
 
+### Visitas, mapa y presencia (2026-12-09)
+
+- Ruta de hoy / clientes → **mapa** (no editar por defecto); ficha con Editar / Navegar / Ver mapa.
+- Mapa: CTA **Registrar** + **Navegar** (OSRM ruta más corta + ETA).
+- Formulario visita: local fijado con `?cliente=`; geocerca **100 m**; override «sin verificación»; **selfie** obligatoria + fotos del local.
+- Web: `/logistica/visitas/[id]` auditoría; badges En radio / Fuera / Sin verificación.
+- SQL: `020_visit_presence_selfie.sql` (`presence_override`, `kind`).
+
 ---
 
 ## Mapeo a historias previas
@@ -73,8 +81,8 @@ Script: `node --env-file=.env.local scripts/diagnose-today-route.mjs`
 | 2 | **M1** (pedidos móvil) + aviso hub | Incluye feed/alerta en `/logistica`; admin opcional |
 | 3 | Cartera / assignments (complemento Z6) | No confundir con “ver todos los de la zona” |
 
-**M2** (sync visitas F.1: checkout/evidencias) queda **después** de este bloque o en paralelo solo si no bloquea 1–3.  
-**R1** reparto: después, con OK explícito.
+**M2** (visitas check-in/checkout/evidencias + presencia/selfie): **hecho en código** (Sprint 03 + post-cierre).  
+**R1** reparto: puente web + app dedicada `mobile-reparto/` (fork vendedor; POD SQL 021).
 
 ---
 
@@ -91,8 +99,9 @@ Script: `node --env-file=.env.local scripts/diagnose-today-route.mjs`
 ## Board rápido
 
 ```text
-HECHO                              |  SIGUIENTE
-1 Alta + fotos · 2 Pedido          |  Piloto en dispositivo
-3 Cartera web · M2 visitas móvil   |  R1 operativo (app repartidor)
-L1 hub monitoreo · R1 lectura web
+HECHO                                      |  SIGUIENTE
+1 Alta · 2 Pedido · 3 Cartera              |  Piloto en teléfono
+M2 visitas + geocerca + selfie             |  Aplicar SQL 020
+L1 hub · reportes Recharts · auditoría     |  (humano)
+H reparto puente web+móvil
 ```

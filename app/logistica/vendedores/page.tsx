@@ -34,12 +34,21 @@ type IssuedAccess = {
   accessKey: string;
 };
 
-type RouteProgress = { total: number; visited: number };
+type RouteProgress = { total: number; visited: number; kind: "campo" | "reparto" };
+
+type RoleFilter = "todos" | FieldRole;
 
 const ROLE_LABEL: Record<FieldRole, string> = {
   vendor: "Vendedor",
   supervisor: "Supervisor",
   repartidor: "Repartidor",
+};
+
+const FILTER_LABEL: Record<RoleFilter, string> = {
+  todos: "Todos",
+  vendor: "Vendedores",
+  repartidor: "Repartidores",
+  supervisor: "Supervisores",
 };
 
 const fieldClass =
@@ -49,7 +58,8 @@ export default function LogisticaVendedoresPage() {
   const supabase = useMemo(() => createBrowserSupabase(), []);
   const { role, loading: roleLoading } = useAdminRole();
   const canManage = role === "admin" || role === "supervisor";
-  const roleOptions: FieldRole[] = role === "admin" ? ["vendor", "supervisor", "repartidor"] : ["vendor"];
+  const roleOptions: FieldRole[] =
+    role === "admin" ? ["vendor", "supervisor", "repartidor"] : ["vendor", "repartidor"];
 
   const [rows, setRows] = useState<StaffRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +71,7 @@ export default function LogisticaVendedoresPage() {
   const [issued, setIssued] = useState<IssuedAccess | null>(null);
   const [badge, setBadge] = useState<StaffRow | null>(null);
   const [routesToday, setRoutesToday] = useState<Record<string, RouteProgress>>({});
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>("todos");
 
   const load = useCallback(async () => {
     if (roleLoading) return;
@@ -98,27 +109,63 @@ export default function LogisticaVendedoresPage() {
       );
       const today = new Date();
       const routeDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-      const routes = await supabase
-        .from("field_routes")
-        .select("id,seller_user_id,status")
-        .eq("route_date", routeDate)
-        .neq("status", "cancelada");
-      if (!routes.error && routes.data?.length) {
-        const routeIds = routes.data.map((route) => route.id as string);
-        const stops = await supabase.from("field_route_stops").select("route_id,status").in("route_id", routeIds);
-        const progress: Record<string, RouteProgress> = {};
-        for (const route of routes.data) {
+      const progress: Record<string, RouteProgress> = {};
+
+      const [fieldRoutes, deliveryRoutes] = await Promise.all([
+        supabase
+          .from("field_routes")
+          .select("id,seller_user_id,status")
+          .eq("route_date", routeDate)
+          .neq("status", "cancelada"),
+        supabase
+          .from("delivery_routes")
+          .select("id,driver_user_id,status")
+          .eq("route_date", routeDate)
+          .neq("status", "cancelada"),
+      ]);
+
+      if (!fieldRoutes.error && fieldRoutes.data?.length) {
+        const routeIds = fieldRoutes.data.map((route) => route.id as string);
+        const stops = await supabase
+          .from("field_route_stops")
+          .select("route_id,status")
+          .in("route_id", routeIds);
+        for (const route of fieldRoutes.data) {
           const sellerId = route.seller_user_id as string;
           const own = (stops.data || []).filter((stop) => stop.route_id === route.id);
-          const current = progress[sellerId] || { total: 0, visited: 0 };
+          const current = progress[sellerId] || { total: 0, visited: 0, kind: "campo" as const };
           current.total += own.length;
           current.visited += own.filter((stop) => stop.status === "visitado").length;
+          current.kind = "campo";
           progress[sellerId] = current;
         }
-        setRoutesToday(progress);
-      } else {
-        setRoutesToday({});
       }
+
+      if (!deliveryRoutes.error && deliveryRoutes.data?.length) {
+        const routeIds = deliveryRoutes.data.map((route) => route.id as string);
+        const stops = await supabase
+          .from("route_stops")
+          .select("route_id,status")
+          .in("route_id", routeIds);
+        for (const route of deliveryRoutes.data) {
+          const driverId = route.driver_user_id as string | null;
+          if (!driverId) continue;
+          const own = (stops.data || []).filter((stop) => stop.route_id === route.id);
+          const current = progress[driverId] || {
+            total: 0,
+            visited: 0,
+            kind: "reparto" as const,
+          };
+          current.total += own.length;
+          current.visited += own.filter((stop) =>
+            ["entregado", "parcial", "fallido"].includes(String(stop.status))
+          ).length;
+          current.kind = "reparto";
+          progress[driverId] = current;
+        }
+      }
+
+      setRoutesToday(progress);
     }
     setLoading(false);
   }, [supabase, roleLoading]);
@@ -126,6 +173,22 @@ export default function LogisticaVendedoresPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const filteredRows = useMemo(() => {
+    if (roleFilter === "todos") return rows;
+    return rows.filter((row) => row.role === roleFilter);
+  }, [rows, roleFilter]);
+
+  const counts = useMemo(() => {
+    const base: Record<RoleFilter, number> = {
+      todos: rows.length,
+      vendor: 0,
+      repartidor: 0,
+      supervisor: 0,
+    };
+    for (const row of rows) base[row.role] += 1;
+    return base;
+  }, [rows]);
 
   async function createStaff(values: {
     name: string;
@@ -197,11 +260,15 @@ export default function LogisticaVendedoresPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--logistica-accent)]">
-            Personal de campo
+            Campo y despacho
           </p>
-          <h1 className="mt-1 font-heading text-2xl font-bold tracking-tight sm:text-3xl">Vendedores</h1>
+          <h1 className="mt-1 font-heading text-2xl font-bold tracking-tight sm:text-3xl">
+            Personal
+          </h1>
           <p className="mt-1 max-w-2xl text-sm text-[var(--logistica-muted)]">
-            El usuario sale del nombre y del DNI y no cambia. La clave se muestra una sola vez. Con eso entra a la app, confirma el teléfono y sube la foto del carnet.
+            Vendedores y repartidores. El usuario sale del nombre y del DNI y no
+            cambia. La clave se muestra una sola vez. Con eso entran a su app
+            (vendedor o repartidor), confirman teléfono y suben la foto del carnet.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -225,6 +292,24 @@ export default function LogisticaVendedoresPage() {
           ) : null}
         </div>
       </header>
+
+      <div className="flex flex-wrap gap-2">
+        {(Object.keys(FILTER_LABEL) as RoleFilter[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setRoleFilter(key)}
+            className={`inline-flex h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors ${
+              roleFilter === key
+                ? "bg-[var(--logistica-red)] text-white"
+                : "border border-[var(--logistica-line)] text-[var(--logistica-ink)]"
+            }`}
+          >
+            {FILTER_LABEL[key]}
+            <span className="ml-1 tabular-nums opacity-80">{counts[key]}</span>
+          </button>
+        ))}
+      </div>
 
       {issued ? (
         <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
@@ -266,7 +351,17 @@ export default function LogisticaVendedoresPage() {
       ) : null}
 
       {formOpen && canManage ? (
-        <StaffForm roleOptions={roleOptions} saving={saving} onCancel={() => setFormOpen(false)} onSubmit={createStaff} />
+        <StaffForm
+          roleOptions={roleOptions}
+          defaultRole={
+            roleFilter === "repartidor" || roleFilter === "vendor" || roleFilter === "supervisor"
+              ? roleFilter
+              : roleOptions[0]
+          }
+          saving={saving}
+          onCancel={() => setFormOpen(false)}
+          onSubmit={createStaff}
+        />
       ) : null}
 
       {photoPending ? (
@@ -284,17 +379,31 @@ export default function LogisticaVendedoresPage() {
           title="Falta el perfil de personal"
           description="Ejecuta logistica/sql/012_staff_profile.sql y 014_staff_photo.sql en Supabase."
         />
-      ) : rows.length === 0 ? (
+      ) : filteredRows.length === 0 ? (
         <FieldEmpty
-          title="Sin personal de campo"
-          description="Crea la primera ficha. La persona entra a la app con el usuario y la clave, y ahí completa la foto."
+          title={
+            roleFilter === "repartidor"
+              ? "Sin repartidores"
+              : roleFilter === "vendor"
+                ? "Sin vendedores"
+                : "Sin personal de campo"
+          }
+          description={
+            roleFilter === "repartidor"
+              ? "Crea una ficha con rol Repartidor. Luego asígnale pedidos en Reparto."
+              : "Crea la primera ficha. La persona entra a la app con el usuario y la clave, y ahí completa la foto."
+          }
         />
       ) : (
         <ul className="space-y-3">
-          {rows.map((row) => {
+          {filteredRows.map((row) => {
             const pending = row.must_change_password;
             const status = pending ? "Pendiente" : !row.is_active ? "Inactivo" : row.photo_url ? "Activo" : "Sin foto";
-            const allowed = role === "admin" || (role === "supervisor" && row.role === "vendor");
+            const allowed =
+              role === "admin" ||
+              (role === "supervisor" && (row.role === "vendor" || row.role === "repartidor"));
+            const isDriver = row.role === "repartidor";
+            const routeInfo = routesToday[row.id];
             return (
               <li key={row.id} className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -312,9 +421,13 @@ export default function LogisticaVendedoresPage() {
                       {[row.phone, row.document_id].filter(Boolean).join(" · ") || "Sin teléfono ni documento"}
                     </p>
                     <p className="mt-1 text-xs text-[var(--logistica-ink)]">
-                      {routesToday[row.id]
-                        ? `Ruta de hoy: ${routesToday[row.id].visited} de ${routesToday[row.id].total} visitadas`
-                        : "Sin ruta hoy"}
+                      {routeInfo
+                        ? isDriver || routeInfo.kind === "reparto"
+                          ? `Reparto hoy: ${routeInfo.visited} de ${routeInfo.total} paradas`
+                          : `Ruta de hoy: ${routeInfo.visited} de ${routeInfo.total} visitadas`
+                        : isDriver
+                          ? "Sin ruta de reparto hoy"
+                          : "Sin ruta hoy"}
                       {row.photo_url ? " · Carnet con foto" : " · Carnet sin foto"}
                     </p>
                   </div>
@@ -324,30 +437,49 @@ export default function LogisticaVendedoresPage() {
                 </div>
                 {canManage && allowed ? (
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Link
-                      href={`/logistica/cartera?vendedor=${row.id}`}
-                      className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
-                    >
-                      Cartera
-                    </Link>
-                    <Link
-                      href={`/logistica/rutas?vendedor=${row.id}`}
-                      className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
-                    >
-                      Asignar ruta
-                    </Link>
-                    <Link
-                      href={`/logistica/mapa?vendedor=${row.id}`}
-                      className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
-                    >
-                      Ver seguimiento
-                    </Link>
-                    <Link
-                      href={`/logistica/reportes?vendedor=${row.id}`}
-                      className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
-                    >
-                      Ventas
-                    </Link>
+                    {isDriver ? (
+                      <>
+                        <Link
+                          href="/logistica/reparto"
+                          className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
+                        >
+                          Asignar reparto
+                        </Link>
+                        <Link
+                          href={`/logistica/mapa?repartidor=${row.id}`}
+                          className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
+                        >
+                          Ver seguimiento
+                        </Link>
+                      </>
+                    ) : (
+                      <>
+                        <Link
+                          href={`/logistica/cartera?vendedor=${row.id}`}
+                          className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
+                        >
+                          Cartera
+                        </Link>
+                        <Link
+                          href={`/logistica/rutas?vendedor=${row.id}`}
+                          className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
+                        >
+                          Asignar ruta
+                        </Link>
+                        <Link
+                          href={`/logistica/mapa?vendedor=${row.id}`}
+                          className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
+                        >
+                          Ver seguimiento
+                        </Link>
+                        <Link
+                          href={`/logistica/reportes?vendedor=${row.id}`}
+                          className="inline-flex h-8 items-center rounded-full border border-[var(--logistica-line)] px-3 text-xs text-[var(--logistica-ink)]"
+                        >
+                          Ventas
+                        </Link>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => void reissue(row)}
@@ -406,11 +538,13 @@ export default function LogisticaVendedoresPage() {
 
 function StaffForm({
   roleOptions,
+  defaultRole,
   saving,
   onCancel,
   onSubmit,
 }: {
   roleOptions: FieldRole[];
+  defaultRole?: FieldRole;
   saving: boolean;
   onCancel: () => void;
   onSubmit: (values: {
@@ -424,7 +558,9 @@ function StaffForm({
   const [nombres, setNombres] = useState("");
   const [apellidoPaterno, setApellidoPaterno] = useState("");
   const [apellidoMaterno, setApellidoMaterno] = useState("");
-  const [staffRole, setStaffRole] = useState<FieldRole>(roleOptions[0] || "vendor");
+  const [staffRole, setStaffRole] = useState<FieldRole>(
+    defaultRole && roleOptions.includes(defaultRole) ? defaultRole : roleOptions[0] || "vendor"
+  );
   const [documentId, setDocumentId] = useState("");
   const [verifiedDni, setVerifiedDni] = useState<string | null>(null);
   const [consulting, setConsulting] = useState(false);
