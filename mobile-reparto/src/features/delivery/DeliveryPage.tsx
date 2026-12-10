@@ -4,6 +4,7 @@ import { Icon } from '../../components/ui/Icon.tsx'
 import { RouteTourMap, type TourPin } from '../../components/map/RouteTourMap.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { useGps } from '../../hooks/useGps.tsx'
+import { useTracking } from '../../hooks/useTracking.tsx'
 import { getSupabase } from '../../services/supabase.ts'
 import {
   fetchDriverTodayRoute,
@@ -44,6 +45,7 @@ function navHref(stop: DriverRouteStop) {
 export function DeliveryPage() {
   const { profile } = useAuth()
   const gps = useGps()
+  const tracking = useTracking()
   const [route, setRoute] = useState<DriverTodayRoute | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -152,6 +154,38 @@ export function DeliveryPage() {
         </div>
       </header>
 
+      <div className="ap-panel ap-panel-pad" style={{ marginBottom: 12 }}>
+        <div className="ap-head-row" style={{ alignItems: 'center' }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <p className="ap-eyebrow" style={{ margin: 0 }}>
+              Seguimiento
+            </p>
+            <p className="ap-list-title" style={{ marginTop: 2 }}>
+              Compartir ubicación
+            </p>
+            <p className="ap-list-sub">
+              {tracking.enabled
+                ? gps.status === 'on'
+                  ? `Activo · logística te ve en azul · ${tracking.sentCount} pts`
+                  : `Activo · ${gps.label}`
+                : 'Apagado. Actívalo para aparecer en el mapa de logística.'}
+            </p>
+            {tracking.lastError ? (
+              <p className="ap-error is-visible" style={{ marginTop: 6 }}>
+                {tracking.lastError}
+              </p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className={`ap-btn ${tracking.enabled ? 'ap-btn-primary' : 'ap-btn-secondary'} ap-btn-sm`}
+            onClick={() => tracking.setEnabled(!tracking.enabled)}
+          >
+            {tracking.enabled ? 'Detener' : 'Activar'}
+          </button>
+        </div>
+      </div>
+
       {loading ? (
         <div className="ap-empty">
           <p className="ap-empty-text">Cargando ruta…</p>
@@ -215,7 +249,7 @@ export function DeliveryPage() {
           )}
 
           {nextStop ? (
-            <div className="ap-next-card">
+            <div className="ap-next-card is-hero">
               <div className="ap-next-card-top">
                 <div>
                   <p className="ap-eyebrow" style={{ margin: 0 }}>

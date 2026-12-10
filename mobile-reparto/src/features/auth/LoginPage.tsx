@@ -36,89 +36,91 @@ export function LoginPage() {
   }
 
   return (
-    <div className="ap-app" style={{ padding: '24px 20px', overflowY: 'auto' }}>
-      <div style={{ marginTop: 'auto', marginBottom: 24, maxWidth: 420, width: '100%', marginInline: 'auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
-          <span
-            aria-hidden="true"
-            style={{
-              width: 18,
-              height: 18,
-              background: 'var(--ap-red)',
-              clipPath: 'polygon(50% 0, 100% 100%, 0 100%)',
-            }}
-          />
-          <div>
-            <p style={{ margin: 0, fontFamily: 'var(--ap-font-display)', fontWeight: 800, letterSpacing: '0.04em' }}>
-              APOLO
-            </p>
-            <p className="ap-sub" style={{ margin: 0 }}>
-              Logística · Repartidor
-            </p>
+    <div className="ap-app">
+      <div className="ap-login">
+        <div className="ap-login-brand">
+          <div className="ap-login-mark" aria-hidden="true">
+            <span />
+          </div>
+          <div className="ap-login-brand-copy">
+            <strong>APOLO</strong>
+            <span>Reparto · campo</span>
           </div>
         </div>
-        <h1 className="ap-title">Entrar</h1>
-        <p className="ap-sub">App de reparto. Entra con el usuario y la clave que te dio el administrador.</p>
-      </div>
 
-      <form className="ap-stack-12" onSubmit={onSubmit} style={{ marginBottom: 'auto', maxWidth: 420, width: '100%', marginInline: 'auto' }}>
-        {!configured ? (
-          <div className="ap-offline" style={{ margin: 0 }}>
-            Falta configurar mobile-reparto/.env con VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY.
-          </div>
-        ) : null}
-
-        <div className="ap-field">
-          <label className="ap-label" htmlFor="login-usuario">
-            Usuario
-          </label>
-          <input
-            id="login-usuario"
-            className="ap-input"
-            name="username"
-            type="text"
-            inputMode="text"
-            autoCapitalize="characters"
-            autoCorrect="off"
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="LUISFERCUNPAC753"
-            required
-            value={username}
-            onChange={(event) => setUsername(event.target.value.toUpperCase())}
-          />
-        </div>
-        <div className="ap-field">
-          <label className="ap-label" htmlFor="login-clave">
-            Clave
-          </label>
-          <input
-            id="login-clave"
-            className="ap-input"
-            name="access-key"
-            type="text"
-            inputMode="text"
-            autoCapitalize="characters"
-            autoCorrect="off"
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="482913L"
-            required
-            value={accessKey}
-            onChange={(event) => setAccessKey(event.target.value.toUpperCase())}
-          />
-        </div>
-
-        {error ? (
-          <p className="ap-error is-visible" role="alert">
-            {error}
+        <div className="ap-login-panel">
+          <h1 className="ap-title">Entrar</h1>
+          <p className="ap-sub">
+            Usa el usuario y la clave que te dio logística. No necesitas correo.
           </p>
-        ) : null}
 
-        <button className="ap-btn ap-btn-primary ap-btn-block" type="submit" disabled={submitting || !configured}>
-          {submitting ? 'Entrando…' : 'Entrar'}
-        </button>
-      </form>
+          <form className="ap-login-form" onSubmit={onSubmit}>
+            {!configured ? (
+              <div className="ap-offline" style={{ margin: 0 }}>
+                Falta configurar mobile-reparto/.env con VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY.
+              </div>
+            ) : null}
+
+            <div className="ap-field">
+              <label className="ap-label" htmlFor="login-usuario">
+                Usuario
+              </label>
+              <input
+                id="login-usuario"
+                className="ap-input"
+                name="username"
+                type="text"
+                inputMode="text"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                autoComplete="username"
+                placeholder="REPPILOTO001"
+                required
+                value={username}
+                onChange={(event) => setUsername(event.target.value.toUpperCase())}
+              />
+            </div>
+
+            <div className="ap-field">
+              <label className="ap-label" htmlFor="login-clave">
+                Clave
+              </label>
+              <input
+                id="login-clave"
+                className="ap-input"
+                name="access-key"
+                type="text"
+                inputMode="text"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                autoComplete="current-password"
+                placeholder="482913L"
+                required
+                value={accessKey}
+                onChange={(event) => setAccessKey(event.target.value.toUpperCase())}
+              />
+            </div>
+
+            {error ? (
+              <p className="ap-error is-visible" role="alert">
+                {error}
+              </p>
+            ) : null}
+
+            <button
+              className="ap-btn ap-btn-primary ap-btn-block"
+              type="submit"
+              disabled={submitting || !configured}
+            >
+              {submitting ? 'Entrando…' : 'Entrar a mi ruta'}
+            </button>
+          </form>
+        </div>
+
+        <p className="ap-login-foot">Apolo Lubricantes · app del repartidor</p>
+      </div>
     </div>
   )
 }

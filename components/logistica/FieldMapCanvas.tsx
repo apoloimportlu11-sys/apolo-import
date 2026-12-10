@@ -2,9 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
-import { MarkerClusterGroup } from "leaflet.markercluster";
 import "leaflet/dist/leaflet.css";
-import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import type {
   FieldEstablishmentSignal,
   FieldMapPoint,
@@ -16,6 +14,10 @@ import {
 import type {
   GpsLastPosition,
   GpsTrailPoint,
+} from "@/lib/logistics/gps-trail";
+import {
+  gpsRoleLabel,
+  gpsRoleStyle,
 } from "@/lib/logistics/gps-trail";
 import {
   FIELD_MAP_DEFAULT_CENTER,
@@ -46,7 +48,17 @@ type Props = {
   showCoverageZones?: boolean;
   trailByUser?: Map<string, GpsTrailPoint[]>;
   lastPositions?: GpsLastPosition[];
+  /** Rol por userId para colorear traza (vendor / repartidor). */
+  roleByUser?: Map<string, string>;
   showTrail?: boolean;
+  /** Clic en «En vivo ahora»: centra una vez. El nonce evita flyTo en cada poll. */
+  focusTarget?: {
+    userId: string;
+    lat: number;
+    lng: number;
+    nonce: number;
+    label: string;
+  } | null;
 };
 
 function establishmentIcon(
@@ -114,29 +126,19 @@ function draftIcon() {
   });
 }
 
-function sellerLiveIcon() {
+function staffLiveIcon(role?: string | null) {
+  const style = gpsRoleStyle(role);
   return L.divIcon({
     className: "field-map-marker",
     html: `<span style="
       display:flex;align-items:center;justify-content:center;
-      width:22px;height:22px;border-radius:9999px;
-      border:3px solid #fff;background:#C90012;color:#fff;
-      box-shadow:0 0 0 4px rgba(201,0,18,.22),0 1px 4px rgba(0,0,0,.3);
+      width:24px;height:24px;border-radius:9999px;
+      border:3px solid #fff;background:${style.marker};color:#fff;
+      box-shadow:0 0 0 4px ${style.ring},0 1px 4px rgba(0,0,0,.3);
       font:800 10px/1 system-ui,sans-serif;
-    ">●</span>`,
-    iconSize: [22, 22],
-    iconAnchor: [11, 11],
-  });
-}
-
-const TRAIL_COLORS = ["#C90012", "#0B3A66", "#B45309", "#166534", "#7C3AED"];
-
-function clusterIcon(count: number) {
-  const size = count < 10 ? 36 : count < 50 ? 44 : 52;
-  return L.divIcon({
-    html: `<div class="field-map-cluster" style="width:${size}px;height:${size}px;line-height:${size}px">${count}</div>`,
-    className: "field-map-cluster-wrap",
-    iconSize: L.point(size, size),
+    ">${style.letter}</span>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
   });
 }
 
@@ -155,18 +157,25 @@ export default function FieldMapCanvas({
   showCoverageZones = true,
   trailByUser = new Map(),
   lastPositions = [],
+  roleByUser = new Map(),
   showTrail = true,
+  focusTarget = null,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const establishmentClusterRef = useRef<MarkerClusterGroup | null>(null);
+  const establishmentLayerRef = useRef<L.LayerGroup | null>(null);
   const visitLayerRef = useRef<L.LayerGroup | null>(null);
   const draftLayerRef = useRef<L.LayerGroup | null>(null);
   const coverageLayerRef = useRef<L.LayerGroup | null>(null);
   const trailLayerRef = useRef<L.LayerGroup | null>(null);
   const onMapClickRef = useRef(onMapClick);
   const onSelectRef = useRef(onSelect);
-  const didFitRef = useRef(false);
+  const focusRef = useRef(focusTarget);
+  focusRef.current = focusTarget;
+  const liveMarkersRef = useRef<Map<string, L.Marker>>(new Map());
+  /** true tras el primer encuadre o si la persona movió el mapa. */
+  const suppressAutoFitRef = useRef(false);
+  const layerKeyRef = useRef("");
 
   useEffect(() => {
     onMapClickRef.current = onMapClick;
@@ -224,28 +233,20 @@ export default function FieldMapCanvas({
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
 
-    const establishmentCluster = new MarkerClusterGroup({
-      showCoverageOnHover: false,
-      maxClusterRadius: 48,
-      spiderfyOnMaxZoom: true,
-      disableClusteringAtZoom: 17,
-      iconCreateFunction: (cluster) => clusterIcon(cluster.getChildCount()),
-    });
+    const establishmentLayer = L.layerGroup();
     const coverageLayer = L.layerGroup();
     const trailLayer = L.layerGroup();
     const visitLayer = L.layerGroup();
     const draftLayer = L.layerGroup();
 
-    // leaflet.markercluster@2 tipa FeatureGroup al estilo Leaflet 2; con @types/leaflet (1.9)
-    // MarkerClusterGroup no se ve como Layer — el runtime sí lo es.
     map.addLayer(coverageLayer);
-    map.addLayer(trailLayer);
-    map.addLayer(establishmentCluster as unknown as L.Layer);
+    map.addLayer(establishmentLayer);
     map.addLayer(visitLayer);
+    map.addLayer(trailLayer);
     map.addLayer(draftLayer);
 
     mapRef.current = map;
-    establishmentClusterRef.current = establishmentCluster;
+    establishmentLayerRef.current = establishmentLayer;
     visitLayerRef.current = visitLayer;
     draftLayerRef.current = draftLayer;
     coverageLayerRef.current = coverageLayer;
@@ -254,6 +255,13 @@ export default function FieldMapCanvas({
     map.on("click", (event: L.LeafletMouseEvent) => {
       onMapClickRef.current?.(event.latlng.lat, event.latlng.lng);
     });
+    const markUserMove = (event: L.LeafletEvent) => {
+      const original = (event as L.LeafletEvent & { originalEvent?: Event })
+        .originalEvent;
+      if (original) suppressAutoFitRef.current = true;
+    };
+    map.on("dragstart", markUserMove);
+    map.on("zoomstart", markUserMove);
 
     const resize = () => map.invalidateSize();
     const timer = window.setTimeout(resize, 80);
@@ -262,14 +270,16 @@ export default function FieldMapCanvas({
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("resize", resize);
+      map.off("dragstart", markUserMove);
+      map.off("zoomstart", markUserMove);
       map.remove();
       mapRef.current = null;
-      establishmentClusterRef.current = null;
+      liveMarkersRef.current = new Map();
+      establishmentLayerRef.current = null;
       visitLayerRef.current = null;
       draftLayerRef.current = null;
       coverageLayerRef.current = null;
       trailLayerRef.current = null;
-      didFitRef.current = false;
     };
   }, []);
 
@@ -281,14 +291,14 @@ export default function FieldMapCanvas({
 
   useEffect(() => {
     const map = mapRef.current;
-    const establishmentCluster = establishmentClusterRef.current;
+    const establishmentLayer = establishmentLayerRef.current;
     const visitLayer = visitLayerRef.current;
     const draftLayer = draftLayerRef.current;
     const coverageLayer = coverageLayerRef.current;
     const trailLayer = trailLayerRef.current;
     if (
       !map ||
-      !establishmentCluster ||
+      !establishmentLayer ||
       !visitLayer ||
       !draftLayer ||
       !coverageLayer ||
@@ -297,38 +307,53 @@ export default function FieldMapCanvas({
       return;
     }
 
-    establishmentCluster.clearLayers();
+    establishmentLayer.clearLayers();
     visitLayer.clearLayers();
     draftLayer.clearLayers();
     coverageLayer.clearLayers();
     trailLayer.clearLayers();
+    liveMarkersRef.current = new Map();
 
     if (showTrail) {
-      let colorIdx = 0;
+      const roleFromPos = new Map(
+        lastPositions.map((pos) => [pos.userId, pos.userRole || ""])
+      );
       for (const [userId, pts] of trailByUser) {
         if (pts.length < 2) continue;
-        const color = TRAIL_COLORS[colorIdx % TRAIL_COLORS.length];
-        colorIdx += 1;
+        const role = roleByUser.get(userId) || roleFromPos.get(userId) || "";
+        const style = gpsRoleStyle(role);
         const line = L.polyline(
           pts.map((p) => [p.lat, p.lng] as L.LatLngExpression),
-          { color, weight: 4, opacity: 0.85, lineJoin: "round" }
+          { color: style.trail, weight: 4, opacity: 0.85, lineJoin: "round" }
         );
-        line.bindTooltip(`Traza · ${pts.length} pts`, { sticky: true });
+        line.bindTooltip(
+          `Traza · ${gpsRoleLabel(role)} · ${pts.length} pts`,
+          { sticky: true }
+        );
         trailLayer.addLayer(line);
-        void userId;
       }
       for (const pos of lastPositions) {
+        const role = pos.userRole || roleByUser.get(pos.userId) || "";
+        const roleName = gpsRoleLabel(role);
         const marker = L.marker([pos.lat, pos.lng], {
-          icon: sellerLiveIcon(),
+          icon: staffLiveIcon(role),
           zIndexOffset: 600,
-          title: pos.userName || "Vendedor",
+          title: `${pos.userName || roleName} · ${roleName}`,
         });
-        marker.bindTooltip(
-          `En vivo · ${pos.userName || "Vendedor"} · ${new Date(
-            pos.recordedAt
-          ).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}`,
-          { direction: "top", offset: [0, -10] }
+        const mins = Math.max(
+          0,
+          Math.floor((Date.now() - new Date(pos.recordedAt).getTime()) / 60_000)
         );
+        const age =
+          mins < 1 ? "hace un momento" : mins < 60 ? `hace ${mins} min` : `hace ${Math.floor(mins / 60)} h`;
+        const focused = focusRef.current?.userId === pos.userId;
+        marker.bindTooltip(
+          focused && focusRef.current
+            ? focusRef.current.label
+            : `${pos.userName || "Sin nombre"} · ${roleName} · ${age}`,
+          { direction: "top", offset: [0, -12] }
+        );
+        liveMarkersRef.current.set(pos.userId, marker);
         trailLayer.addLayer(marker);
       }
     }
@@ -381,7 +406,7 @@ export default function FieldMapCanvas({
           L.DomEvent.stopPropagation(event);
           onSelectRef.current?.(point.locationId);
         });
-        establishmentCluster.addLayer(marker);
+        establishmentLayer.addLayer(marker);
       }
     }
 
@@ -404,13 +429,18 @@ export default function FieldMapCanvas({
     }
 
     if (draftPin) {
-      draftLayer.addLayer(
+        draftLayer.addLayer(
         L.marker([draftPin.lat, draftPin.lng], {
           icon: draftIcon(),
           title: "Nueva ubicación",
           zIndexOffset: 500,
         })
       );
+    }
+
+    const focus = focusRef.current;
+    if (focus) {
+      liveMarkersRef.current.get(focus.userId)?.openTooltip();
     }
   }, [
     points,
@@ -428,54 +458,71 @@ export default function FieldMapCanvas({
     trailKey,
     lastPositions,
     lastPosKey,
+    roleByUser,
     showTrail,
   ]);
 
+  const layerKey = `${showEstablishments ? 1 : 0}|${showVisits ? 1 : 0}|${showCoverageZones ? 1 : 0}|${showTrail ? 1 : 0}`;
+
+  useEffect(() => {
+    if (layerKeyRef.current === layerKey) return;
+    layerKeyRef.current = layerKey;
+    // Cambiar capas permite un encuadre nuevo; el GPS posterior no.
+    suppressAutoFitRef.current = false;
+  }, [layerKey]);
+
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || suppressAutoFitRef.current) return;
 
-    // Locales + traza/posición viva (check-ins lejanos no expanden el encuadre).
     const coords: L.LatLngExpression[] = [];
     if (showEstablishments) {
       for (const p of points) coords.push([p.lat, p.lng]);
     }
     if (showTrail) {
-      for (const trail of trailByUser.values()) {
-        for (const pt of trail) coords.push([pt.lat, pt.lng]);
-      }
       for (const pos of lastPositions) coords.push([pos.lat, pos.lng]);
     }
     if (draftPin) coords.push([draftPin.lat, draftPin.lng]);
 
-    if (coords.length === 0) {
-      map.setView(
-        [FIELD_MAP_DEFAULT_CENTER.lat, FIELD_MAP_DEFAULT_CENTER.lng],
-        FIELD_MAP_DEFAULT_ZOOM
-      );
-      return;
-    }
-    if (coords.length === 1) {
-      map.setView(coords[0], 15);
-      return;
-    }
+    // Sin puntos: no volver al centro por defecto (eso hacía saltar la vista).
+    if (coords.length === 0) return;
 
-    map.fitBounds(L.latLngBounds(coords), {
-      padding: [40, 40],
-      maxZoom: 14,
-    });
-    didFitRef.current = true;
+    if (coords.length === 1) {
+      map.setView(coords[0], 14);
+    } else {
+      map.fitBounds(L.latLngBounds(coords), {
+        padding: [40, 40],
+        maxZoom: 14,
+      });
+    }
+    suppressAutoFitRef.current = true;
   }, [
+    layerKey,
     pointsKey,
     draftPin,
     points,
     showEstablishments,
     showTrail,
-    trailKey,
     lastPosKey,
-    trailByUser,
     lastPositions,
   ]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const focus = focusRef.current;
+    if (!map || !focus) return;
+    suppressAutoFitRef.current = true;
+    map.flyTo([focus.lat, focus.lng], 16, { duration: 0.55 });
+    const marker = liveMarkersRef.current.get(focus.userId);
+    if (marker) {
+      marker.unbindTooltip();
+      marker.bindTooltip(focus.label, {
+        direction: "top",
+        offset: [0, -12],
+      });
+      marker.openTooltip();
+    }
+  }, [focusTarget?.nonce]);
 
   return (
     <div

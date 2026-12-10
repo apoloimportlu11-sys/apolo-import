@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../../components/ui/Icon.tsx'
-import { Field, SelectField, TextAreaField } from '../../components/ui/Field.tsx'
+import { Field, TextAreaField } from '../../components/ui/Field.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { useGps } from '../../hooks/useGps.tsx'
 import { getSupabase } from '../../services/supabase.ts'
@@ -22,9 +22,15 @@ type Mode = 'view' | 'entrega' | 'rebote'
 
 const COLLECTION_OPTIONS: { value: CollectionMethod; label: string }[] = [
   { value: 'efectivo', label: 'Efectivo' },
-  { value: 'transferencia', label: 'Transferencia bancaria' },
+  { value: 'transferencia', label: 'Transfer.' },
   { value: 'iap', label: 'IAP' },
   { value: 'ninguno', label: 'Sin cobro' },
+]
+
+const RELATION_OPTIONS = [
+  { value: 'dueño', label: 'Dueño' },
+  { value: 'encargado', label: 'Encargado' },
+  { value: 'otro', label: 'Otro' },
 ]
 
 export function DeliveryStopPage() {
@@ -200,7 +206,9 @@ export function DeliveryStopPage() {
   if (loading) {
     return (
       <section className="ap-screen">
-        <p className="ap-empty-text">Cargando parada…</p>
+        <div className="ap-empty">
+          <p className="ap-empty-text">Cargando parada…</p>
+        </div>
       </section>
     )
   }
@@ -209,10 +217,14 @@ export function DeliveryStopPage() {
     return (
       <section className="ap-screen">
         <header className="ap-head">
-          <Link to="/" className="ap-iconbtn" aria-label="Volver">
-            <Icon name="chevronLeft" className="od-icon i-20" />
-          </Link>
-          <h1 className="ap-title">Parada</h1>
+          <div className="ap-head-row">
+            <div className="ap-head-left">
+              <Link to="/" className="ap-iconbtn" aria-label="Volver">
+                <Icon name="chevronLeft" className="od-icon i-20" />
+              </Link>
+              <h1 className="ap-title ap-title-sm">Parada</h1>
+            </div>
+          </div>
         </header>
         <div className="ap-empty">
           <p className="ap-empty-title">No encontrada</p>
@@ -226,7 +238,7 @@ export function DeliveryStopPage() {
     <section className="ap-screen">
       <header className="ap-head">
         <div className="ap-head-row">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="ap-head-left">
             <Link to="/" className="ap-iconbtn" aria-label="Volver">
               <Icon name="chevronLeft" className="od-icon i-20" />
             </Link>
@@ -235,12 +247,10 @@ export function DeliveryStopPage() {
                 Stop {String(stop.sequence).padStart(2, '0')}
                 {route ? ` · ${route.code}` : ''}
               </p>
-              <h1 className="ap-title" style={{ fontSize: 22 }}>
-                {stop.clientName}
-              </h1>
+              <h1 className="ap-title ap-title-sm">{stop.clientName}</h1>
               <p className="ap-sub">
                 {stop.orderCode || 'Pedido'}
-                {stop.city ? ` · Zona/ciudad: ${stop.city}` : ''}
+                {stop.city ? ` · ${stop.city}` : ''}
               </p>
             </div>
           </div>
@@ -253,54 +263,48 @@ export function DeliveryStopPage() {
         </p>
       ) : null}
 
-      <div className="ap-panel" style={{ padding: 14, marginBottom: 14 }}>
-        {stop.address ? <p className="ap-sub" style={{ margin: '0 0 6px' }}>{stop.address}</p> : null}
-        {stop.phone ? <p className="ap-sub" style={{ margin: 0 }}>Tel: {stop.phone}</p> : null}
-        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+      <div className="ap-panel ap-panel-pad" style={{ marginBottom: 14 }}>
+        {stop.address ? <p className="ap-list-title">{stop.address}</p> : null}
+        {stop.phone ? <p className="ap-list-sub" style={{ marginTop: 4 }}>Tel. {stop.phone}</p> : null}
+        <div className="ap-stop-actions">
           {stop.lat != null && stop.lng != null ? (
             <>
               <Link
                 className="ap-btn ap-btn-primary ap-btn-sm"
                 to={`/mapa/navegar?lat=${stop.lat}&lng=${stop.lng}&label=${encodeURIComponent(stop.clientName)}`}
               >
-                Navegar aquí
+                <Icon name="navigation" className="od-icon i-16" /> Navegar
               </Link>
               <Link className="ap-btn ap-btn-secondary ap-btn-sm" to="/mapa">
-                Ver en mapa
+                <Icon name="map" className="od-icon i-16" /> Mapa
               </Link>
             </>
           ) : (
-            <p className="ap-sub" style={{ margin: 0 }}>
-              Sin GPS del local: no se puede registrar hasta que logística lo geocodifique.
+            <p className="ap-sub" style={{ margin: 0, gridColumn: '1 / -1' }}>
+              Sin GPS del local: logística debe geocodificarlo antes de registrar.
             </p>
           )}
         </div>
       </div>
 
-      <div className="ap-panel" style={{ padding: 14, marginBottom: 14 }}>
-        <p className="ap-eyebrow" style={{ marginTop: 0 }}>
-          Productos
-        </p>
+      <div className="ap-panel ap-panel-pad" style={{ marginBottom: 14 }}>
+        <div className="ap-panel-head">
+          <p className="ap-panel-title">Productos</p>
+          <span className="ap-list-sub">{stop.lines.length} ítems</span>
+        </div>
         {stop.lines.length === 0 ? (
-          <p className="ap-sub">Sin líneas visibles (revisa permisos SQL 021).</p>
+          <p className="ap-sub" style={{ margin: 0 }}>
+            Sin líneas visibles (revisa permisos SQL 021).
+          </p>
         ) : (
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          <ul className="ap-product-list">
             {stop.lines.map((line) => (
-              <li
-                key={line.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  padding: '8px 0',
-                  borderBottom: '1px solid var(--ap-line, #e5e7eb)',
-                }}
-              >
-                <span>
-                  {line.productName}
-                  {line.unit ? ` · ${line.unit}` : ''}
-                </span>
-                <strong>×{line.quantity}</strong>
+              <li key={line.id} className="ap-product-row">
+                <div>
+                  <p className="ap-product-name">{line.productName}</p>
+                  {line.unit ? <p className="ap-product-meta">{line.unit}</p> : null}
+                </div>
+                <span className="ap-product-qty">×{line.quantity}</span>
               </li>
             ))}
           </ul>
@@ -308,65 +312,57 @@ export function DeliveryStopPage() {
       </div>
 
       {(existingUrls.length > 0 || previewUrls.length > 0) && mode === 'view' ? (
-        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginBottom: 14 }}>
+        <div className="ap-photo-grid" style={{ marginBottom: 14 }}>
           {existingUrls.map((url) => (
-            <img
-              key={url}
-              src={url}
-              alt="Evidencia"
-              style={{ width: 88, height: 88, objectFit: 'cover', borderRadius: 8 }}
-            />
+            <div key={url} className="ap-photo-thumb">
+              <img src={url} alt="Evidencia" />
+            </div>
           ))}
         </div>
       ) : null}
 
       {open ? (
-        <div
-          className="ap-panel"
-          style={{
-            padding: 14,
-            marginBottom: 14,
-            borderColor: arrival.ok ? undefined : 'var(--ap-warn, #ca8a04)',
-          }}
-        >
-          <p className="ap-eyebrow" style={{ marginTop: 0 }}>
-            Presencia en el local
-          </p>
-          <p className="ap-sub" style={{ margin: '0 0 6px' }}>
-            {gpsLabel}
-            {arrival.meters != null ? ` · ~${arrival.meters} m` : ''}
-            {` · radio ${DELIVERY_RADIUS_METERS} m`}
-          </p>
-          {arrival.ok ? (
-            <p className="ap-sub" style={{ margin: 0, color: 'var(--ap-ok, #15803d)' }}>
-              Dentro del radio. Ya puedes registrar entrega o rebote.
-            </p>
-          ) : (
-            <p className="ap-sub" style={{ margin: 0 }}>
-              {arrival.message ||
-                (gpsStatus !== 'on'
-                  ? 'Esperando GPS…'
-                  : 'Acércate al establecimiento para habilitar el formulario.')}
-            </p>
-          )}
+        <div className={`ap-presence ${arrival.ok ? 'is-ok' : 'is-wait'}`}>
+          <div className="ap-presence-row">
+            <div className="ap-presence-icon" aria-hidden="true">
+              <Icon name={arrival.ok ? 'check' : 'alert'} className="od-icon i-18" />
+            </div>
+            <div>
+              <p className="ap-presence-title">
+                {arrival.ok ? 'Dentro del local' : 'Acércate para registrar'}
+              </p>
+              <p className="ap-presence-meta">
+                {gpsLabel}
+                {arrival.meters != null ? ` · ~${arrival.meters} m` : ''}
+                {` · radio ${DELIVERY_RADIUS_METERS} m`}
+              </p>
+              {!arrival.ok ? (
+                <p className="ap-presence-meta">
+                  {arrival.message ||
+                    (gpsStatus !== 'on'
+                      ? 'Esperando GPS…'
+                      : 'El formulario se habilita al llegar.')}
+                </p>
+              ) : null}
+            </div>
+          </div>
         </div>
       ) : null}
 
       {!open ? (
-        <div className="ap-panel" style={{ padding: 14 }}>
+        <div className="ap-panel ap-panel-pad">
+          <p className="ap-panel-title" style={{ marginBottom: 8 }}>
+            Cierre registrado
+          </p>
           <p className="ap-sub" style={{ marginTop: 0 }}>
             Estado: <strong>{stop.status}</strong>
           </p>
-          {stop.receivedByName ? (
-            <p className="ap-sub">Recibió: {stop.receivedByName}</p>
-          ) : null}
-          {stop.collectionMethod ? (
-            <p className="ap-sub">Cobro: {stop.collectionMethod}</p>
-          ) : null}
+          {stop.receivedByName ? <p className="ap-sub">Recibió: {stop.receivedByName}</p> : null}
+          {stop.collectionMethod ? <p className="ap-sub">Cobro: {stop.collectionMethod}</p> : null}
           {stop.bounceReason ? <p className="ap-sub">Rebote: {stop.bounceReason}</p> : null}
         </div>
       ) : mode === 'view' ? (
-        <div style={{ display: 'grid', gap: 10 }}>
+        <div className="ap-action-stack">
           <button
             type="button"
             className="ap-btn ap-btn-primary ap-btn-block"
@@ -383,25 +379,25 @@ export function DeliveryStopPage() {
           >
             Registrar rebote
           </button>
-          {!arrival.ok ? (
-            <p className="ap-sub" style={{ margin: 0, textAlign: 'center' }}>
-              El formulario se habilita al llegar al local.
-            </p>
-          ) : null}
         </div>
       ) : (
-        <form className="ap-stack-12" onSubmit={(e) => void onSubmit(e)}>
-          <button
-            type="button"
-            className="ap-btn ap-btn-secondary ap-btn-sm"
-            onClick={() => {
-              setMode('view')
-              setPhotos([])
-              setError(null)
-            }}
-          >
-            Cancelar
-          </button>
+        <form className="ap-form-card" onSubmit={(e) => void onSubmit(e)}>
+          <div className="ap-panel-head" style={{ marginBottom: 0 }}>
+            <h2 className="ap-form-card-title">
+              {mode === 'entrega' ? 'Prueba de entrega' : 'Registrar rebote'}
+            </h2>
+            <button
+              type="button"
+              className="ap-btn ap-btn-ghost ap-btn-sm"
+              onClick={() => {
+                setMode('view')
+                setPhotos([])
+                setError(null)
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
 
           {mode === 'entrega' ? (
             <>
@@ -411,49 +407,73 @@ export function DeliveryStopPage() {
                 onChange={(e) => setReceivedByName(e.target.value)}
                 required
                 placeholder="Nombre del receptor"
+                autoComplete="name"
               />
               <Field
-                label="DNI / documento (opcional)"
+                label="DNI / documento"
+                hint="Opcional"
                 value={receivedByDoc}
                 onChange={(e) => setReceivedByDoc(e.target.value)}
+                inputMode="numeric"
+                placeholder="12345678"
               />
-              <SelectField
-                label="Relación"
-                value={receivedByRelation}
-                onChange={(e) => setReceivedByRelation(e.target.value)}
-              >
-                <option value="dueño">Dueño</option>
-                <option value="encargado">Encargado</option>
-                <option value="otro">Otro</option>
-              </SelectField>
-              <SelectField
-                label="Método de cobro"
-                value={collectionMethod}
-                onChange={(e) => setCollectionMethod(e.target.value as CollectionMethod)}
-              >
-                {COLLECTION_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </SelectField>
+
+              <div className="ap-field">
+                <p className="ap-label">Relación</p>
+                <div className="ap-seg" role="radiogroup" aria-label="Relación">
+                  {RELATION_OPTIONS.map((opt) => (
+                    <label key={opt.value}>
+                      <input
+                        type="radio"
+                        name="relation"
+                        value={opt.value}
+                        checked={receivedByRelation === opt.value}
+                        onChange={() => setReceivedByRelation(opt.value)}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="ap-field">
+                <p className="ap-label">Método de cobro</p>
+                <div className="ap-seg is-4" role="radiogroup" aria-label="Cobro">
+                  {COLLECTION_OPTIONS.map((opt) => (
+                    <label key={opt.value}>
+                      <input
+                        type="radio"
+                        name="collection"
+                        value={opt.value}
+                        checked={collectionMethod === opt.value}
+                        onChange={() => setCollectionMethod(opt.value)}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
               {collectionMethod !== 'ninguno' ? (
                 <Field
-                  label="Monto cobrado (opcional)"
+                  label="Monto cobrado"
+                  hint="Opcional"
                   inputMode="decimal"
                   value={collectionAmount}
                   onChange={(e) => setCollectionAmount(e.target.value)}
                   placeholder="0.00"
                 />
               ) : null}
-              <label className="ap-setting" style={{ padding: '8px 0' }}>
+
+              <label className="ap-check-row">
                 <input
                   type="checkbox"
                   checked={partial}
                   onChange={(e) => setPartial(e.target.checked)}
                 />
-                <span className="ap-setting-main">
-                  <span className="ap-setting-title">Entrega parcial</span>
+                <span>
+                  <strong>Entrega parcial</strong>
+                  <small>No llegó todo el pedido</small>
                 </span>
               </label>
             </>
@@ -468,34 +488,49 @@ export function DeliveryStopPage() {
           )}
 
           <TextAreaField
-            label="Notas (opcional)"
+            label="Notas"
+            hint="Opcional"
             value={podNotes}
             onChange={(e) => setPodNotes(e.target.value)}
+            placeholder="Detalle útil para logística"
           />
 
-          <div>
-            <label className="ap-label" htmlFor="pod-photos">
-              Fotos {mode === 'entrega' ? '(obligatorio)' : '(opcional)'}
-            </label>
-            <input
-              id="pod-photos"
-              type="file"
-              accept="image/*"
-              capture="environment"
-              multiple
-              onChange={(e) => {
-                const files = Array.from(e.target.files || [])
-                setPhotos((prev) => [...prev, ...files].slice(0, 6))
-              }}
-            />
-            <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginTop: 8 }}>
-              {previewUrls.map((url) => (
-                <img
-                  key={url}
-                  src={url}
-                  alt="Vista previa"
-                  style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 8 }}
+          <div className="ap-field">
+            <p className="ap-label">
+              Fotos {mode === 'entrega' ? <span>*</span> : null}
+            </p>
+            <p className="ap-field-hint">
+              {mode === 'entrega' ? 'Al menos una evidencia del local o del producto.' : 'Opcional'}
+            </p>
+            <div className="ap-photo-grid">
+              <label className="ap-photo-add">
+                <Icon name="camera" className="od-icon i-20" />
+                <span>Agregar</span>
+                <input
+                  id="pod-photos"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  multiple
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files || [])
+                    setPhotos((prev) => [...prev, ...files].slice(0, 6))
+                    e.currentTarget.value = ''
+                  }}
                 />
+              </label>
+              {previewUrls.map((url, index) => (
+                <div key={url} className="ap-photo-thumb">
+                  <img src={url} alt={`Vista previa ${index + 1}`} />
+                  <button
+                    type="button"
+                    className="ap-photo-remove"
+                    aria-label={`Quitar foto ${index + 1}`}
+                    onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== index))}
+                  >
+                    <Icon name="x" className="od-icon i-14" />
+                  </button>
+                </div>
               ))}
             </div>
           </div>

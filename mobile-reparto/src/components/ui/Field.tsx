@@ -1,43 +1,103 @@
 import type { InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
 
-const control =
-  'w-full rounded-lg border border-line bg-bg px-3 text-base text-ink placeholder:text-muted focus-visible:border-primary'
+type FieldExtra = {
+  label: string
+  hint?: string
+  error?: string
+}
 
 export function Field({
   label,
+  hint,
+  error,
+  id,
+  className = '',
   ...props
-}: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
+}: FieldExtra & InputHTMLAttributes<HTMLInputElement>) {
+  const fieldId = id || props.name || undefined
   return (
-    <label className="flex flex-col gap-1.5 text-sm font-medium">
-      {label}
-      <input {...props} className={`${control} min-h-12 ${props.className ?? ''}`} />
-    </label>
+    <div className="ap-field">
+      <label className="ap-label" htmlFor={fieldId}>
+        {label}
+        {props.required ? <span aria-hidden="true"> *</span> : null}
+      </label>
+      <input
+        {...props}
+        id={fieldId}
+        className={`ap-input ${className}`.trim()}
+        aria-invalid={error ? true : undefined}
+      />
+      {hint && !error ? <p className="ap-field-hint">{hint}</p> : null}
+      {error ? (
+        <p className="ap-error is-visible" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
   )
 }
 
 export function SelectField({
   label,
+  hint,
+  error,
+  id,
+  className = '',
   children,
   ...props
-}: { label: string } & SelectHTMLAttributes<HTMLSelectElement>) {
+}: FieldExtra & SelectHTMLAttributes<HTMLSelectElement>) {
+  const fieldId = id || props.name || undefined
   return (
-    <label className="flex flex-col gap-1.5 text-sm font-medium">
-      {label}
-      <select {...props} className={`${control} min-h-12 ${props.className ?? ''}`}>
+    <div className="ap-field">
+      <label className="ap-label" htmlFor={fieldId}>
+        {label}
+        {props.required ? <span aria-hidden="true"> *</span> : null}
+      </label>
+      <select
+        {...props}
+        id={fieldId}
+        className={`ap-select ${className}`.trim()}
+        aria-invalid={error ? true : undefined}
+      >
         {children}
       </select>
-    </label>
+      {hint && !error ? <p className="ap-field-hint">{hint}</p> : null}
+      {error ? (
+        <p className="ap-error is-visible" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
   )
 }
 
 export function TextAreaField({
   label,
+  hint,
+  error,
+  id,
+  className = '',
   ...props
-}: { label: string } & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+}: FieldExtra & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const fieldId = id || props.name || undefined
   return (
-    <label className="flex flex-col gap-1.5 text-sm font-medium">
-      {label}
-      <textarea {...props} className={`${control} min-h-28 py-2.5 ${props.className ?? ''}`} />
-    </label>
+    <div className="ap-field">
+      <label className="ap-label" htmlFor={fieldId}>
+        {label}
+        {props.required ? <span aria-hidden="true"> *</span> : null}
+      </label>
+      <textarea
+        {...props}
+        id={fieldId}
+        className={`ap-textarea ${className}`.trim()}
+        aria-invalid={error ? true : undefined}
+      />
+      {hint && !error ? <p className="ap-field-hint">{hint}</p> : null}
+      {error ? (
+        <p className="ap-error is-visible" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
   )
 }

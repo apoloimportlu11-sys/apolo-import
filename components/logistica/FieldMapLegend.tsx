@@ -49,10 +49,16 @@ const OTHER_ITEMS: LegendItem[] = [
     swatch: "rounded-sm border-[#0B3A66] bg-[#FFD000]",
   },
   {
-    id: "vivo",
+    id: "vendor",
     label: "Vendedor en vivo",
-    hint: "Última posición GPS del día",
+    hint: "Pin V · traza roja Apolo",
     swatch: "border-white bg-[#C90012] ring-2 ring-[rgba(201,0,18,0.22)]",
+  },
+  {
+    id: "repartidor",
+    label: "Repartidor en vivo",
+    hint: "Pin R · traza azul logística",
+    swatch: "border-white bg-[#0B3A66] ring-2 ring-[rgba(11,58,102,0.28)]",
   },
 ];
 
@@ -108,7 +114,7 @@ export default function FieldMapLegend({
 
         <div>
           <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-[var(--logistica-faint)]">
-            Otros
+            Personal en campo
           </p>
           <ul className="space-y-2">
             {OTHER_ITEMS.map((item) => (

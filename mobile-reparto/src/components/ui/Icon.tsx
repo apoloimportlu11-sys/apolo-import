@@ -24,6 +24,7 @@ export type IconName =
   | 'alert'
   | 'sync'
   | 'info'
+  | 'camera'
 
 const marks: Record<IconName, ReactNode> = {
   home: (
@@ -152,6 +153,12 @@ const marks: Record<IconName, ReactNode> = {
       <circle cx="12" cy="12" r="8.5" />
       <path d="M12 11v5" />
       <circle cx="12" cy="8" r=".9" fill="currentColor" stroke="none" />
+    </>
+  ),
+  camera: (
+    <>
+      <path d="M4.5 8.5h3l1.4-2h6.2l1.4 2H19.5A1.5 1.5 0 0 1 21 10v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5V10a1.5 1.5 0 0 1 1.5-1.5Z" />
+      <circle cx="12" cy="14" r="3.2" />
     </>
   ),
 }

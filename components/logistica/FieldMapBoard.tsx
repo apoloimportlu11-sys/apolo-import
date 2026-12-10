@@ -49,6 +49,8 @@ export default function FieldMapBoard({
   coverageZones = [],
   trailByUser,
   lastPositions = [],
+  roleByUser,
+  focusTarget = null,
   heightClassName,
   pickMode = false,
   draftPin = null,
@@ -69,12 +71,20 @@ export default function FieldMapBoard({
   coverageZones?: CoverageZone[];
   trailByUser?: Map<string, GpsTrailPoint[]>;
   lastPositions?: GpsLastPosition[];
+  roleByUser?: Map<string, string>;
+  focusTarget?: {
+    userId: string;
+    lat: number;
+    lng: number;
+    nonce: number;
+    label: string;
+  } | null;
   heightClassName?: string;
   pickMode?: boolean;
   draftPin?: { lat: number; lng: number } | null;
   onMapClick?: (lat: number, lng: number) => void;
   selectedId?: string | null;
-  onSelect?: (locationId: string) => void;
+  onSelect?: (locationId: string | null) => void;
   onDeleteSelected?: (point: FieldMapPoint) => void;
   onAssignSelected?: (point: FieldMapPoint) => void;
   onClearDraft?: () => void;
@@ -91,9 +101,7 @@ export default function FieldMapBoard({
   useEffect(() => {
     setFilters(trackingMode ? TRACKING_MAP_FILTERS : DEFAULT_MAP_FILTERS);
   }, [trackingMode]);
-  const [internalSelected, setInternalSelected] = useState<string | null>(
-    points[0]?.locationId ?? null
-  );
+  const [internalSelected, setInternalSelected] = useState<string | null>(null);
 
   const zones = useMemo(() => {
     const set = new Set<string>();
@@ -124,12 +132,11 @@ export default function FieldMapBoard({
   useEffect(() => {
     if (controlledSelectedId !== undefined) return;
     if (
-      filteredPoints.length > 0 &&
+      internalSelected &&
       !filteredPoints.some((p) => p.locationId === internalSelected)
     ) {
-      setInternalSelected(filteredPoints[0].locationId);
+      setInternalSelected(null);
     }
-    if (filteredPoints.length === 0) setInternalSelected(null);
   }, [filteredPoints, internalSelected, controlledSelectedId]);
 
   const selectedId =
@@ -141,12 +148,9 @@ export default function FieldMapBoard({
   );
 
   useEffect(() => {
-    if (controlledSelectedId === undefined) return;
-    if (
-      filteredPoints.length > 0 &&
-      !filteredPoints.some((p) => p.locationId === controlledSelectedId)
-    ) {
-      onSelect?.(filteredPoints[0].locationId);
+    if (controlledSelectedId == null) return;
+    if (!filteredPoints.some((p) => p.locationId === controlledSelectedId)) {
+      onSelect?.(null);
     }
   }, [filteredPoints, controlledSelectedId, onSelect]);
 
@@ -200,7 +204,7 @@ export default function FieldMapBoard({
             {pickMode ? " · clic para fijar pin" : ""}
           </p>
           <p className="text-[10px] uppercase tracking-wide text-[var(--logistica-faint)]">
-            OpenStreetMap · clusters
+            OpenStreetMap
           </p>
         </div>
 
@@ -219,6 +223,8 @@ export default function FieldMapBoard({
           showCoverageZones={filters.showCoverageZones}
           trailByUser={trailMap}
           lastPositions={lastPositions}
+          roleByUser={roleByUser}
+          focusTarget={focusTarget}
           showTrail={filters.showTrail}
         />
 
@@ -254,8 +260,8 @@ export default function FieldMapBoard({
           trailPointCount === 0 &&
           lastPositions.length === 0 ? (
           <div className="border-t border-[var(--logistica-line)] px-4 py-3 text-sm text-[var(--logistica-muted)]">
-            Sin traza GPS hoy. Pedile al vendedor activar «Compartir ubicación»
-            en la app de campo; al recibir pings, aparecen aquí en vivo.
+            Sin traza GPS hoy. Pedile al vendedor o repartidor activar la traza
+            en su app; al recibir pings, aparecen aquí en vivo.
           </div>
         ) : filteredPoints.length === 0 &&
           visibleVisitPins.length === 0 &&

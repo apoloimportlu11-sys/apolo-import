@@ -1,4 +1,4 @@
-﻿package com.apolo.repartidor;
+package com.apolo.repartidor;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

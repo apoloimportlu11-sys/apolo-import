@@ -52,6 +52,9 @@ import {
 import {
   fetchGpsLastPositions,
   fetchGpsTrailToday,
+  filterLivePositions,
+  gpsRoleLabel,
+  gpsRoleStyle,
   groupTrailByUser,
   type GpsLastPosition,
   type GpsTrailPoint,
@@ -93,6 +96,9 @@ function LogisticaMapaContent() {
   const [trailByUser, setTrailByUser] = useState<Map<string, GpsTrailPoint[]>>(
     () => new Map()
   );
+  const [roleByUser, setRoleByUser] = useState<Map<string, string>>(
+    () => new Map()
+  );
   const [lastPositions, setLastPositions] = useState<GpsLastPosition[]>([]);
   const [establishments, setEstablishments] = useState<EstablishmentListItem[]>(
     []
@@ -101,6 +107,13 @@ function LogisticaMapaContent() {
   const [error, setError] = useState<string | null>(null);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{
+    userId: string;
+    lat: number;
+    lng: number;
+    nonce: number;
+    label: string;
+  } | null>(null);
 
   const [assignCustomerId, setAssignCustomerId] = useState(
     () => searchParams.get("assign") || ""
@@ -118,7 +131,13 @@ function LogisticaMapaContent() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [focusName, setFocusName] = useState<string | null>(null);
-  const sellerFocus = searchParams.get("vendedor") || "";
+  const sellerFocus =
+    searchParams.get("vendedor") || searchParams.get("repartidor") || "";
+  const focusKind = searchParams.get("repartidor")
+    ? "repartidor"
+    : searchParams.get("vendedor")
+      ? "vendedor"
+      : null;
 
   const canWrite =
     role === "admin" || role === "supervisor" || role === "vendor";
@@ -158,25 +177,86 @@ function LogisticaMapaContent() {
       let visitRows = nextVisitRows;
       let listed = nextEstablishments;
       if (sellerFocus) {
-        visitRows = nextVisitRows.filter((visit) => visit.seller_user_id === sellerFocus);
-        const now = new Date();
-        const routeDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-        const routes = await supabase
-          .from("field_routes")
-          .select("id")
-          .eq("seller_user_id", sellerFocus)
-          .eq("route_date", routeDate)
-          .neq("status", "cancelada");
-        const customerIds = new Set(visitRows.map((visit) => visit.customer_id));
-        const routeIds = (routes.data || []).map((row) => row.id as string);
-        if (routeIds.length) {
-          const stops = await supabase.from("field_route_stops").select("customer_id").in("route_id", routeIds);
-          for (const stop of stops.data || []) customerIds.add(stop.customer_id as string);
+        const staff = await supabase
+          .from("users")
+          .select("name,role")
+          .eq("id", sellerFocus)
+          .maybeSingle();
+        const staffRole = String(staff.data?.role || focusKind || "");
+        const isDriverFocus =
+          focusKind === "repartidor" || staffRole === "repartidor";
+        setFocusName(
+          (staff.data?.name as string) ||
+            (isDriverFocus ? "este repartidor" : "este vendedor")
+        );
+
+        if (isDriverFocus) {
+          // Repartidor: locales de su ruta de despacho de hoy (vía pedidos).
+          visitRows = [];
+          const now = new Date();
+          const routeDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+          const routes = await supabase
+            .from("delivery_routes")
+            .select("id")
+            .eq("driver_user_id", sellerFocus)
+            .eq("route_date", routeDate)
+            .neq("status", "cancelada");
+          const routeIds = (routes.data || []).map((row) => row.id as string);
+          const customerIds = new Set<string>();
+          if (routeIds.length) {
+            const stops = await supabase
+              .from("route_stops")
+              .select("order_id")
+              .in("route_id", routeIds);
+            const orderIds = [
+              ...new Set(
+                (stops.data || [])
+                  .map((s) => (s.order_id ? String(s.order_id) : null))
+                  .filter(Boolean) as string[]
+              ),
+            ];
+            if (orderIds.length) {
+              const orders = await supabase
+                .from("orders")
+                .select("customer_id")
+                .in("id", orderIds);
+              for (const order of orders.data || []) {
+                if (order.customer_id) customerIds.add(String(order.customer_id));
+              }
+            }
+          }
+          if (customerIds.size) {
+            points = nextPoints.filter((point) =>
+              customerIds.has(point.customerId)
+            );
+            listed = nextEstablishments.filter((row) => customerIds.has(row.id));
+          }
+        } else {
+          visitRows = nextVisitRows.filter(
+            (visit) => visit.seller_user_id === sellerFocus
+          );
+          const now = new Date();
+          const routeDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+          const routes = await supabase
+            .from("field_routes")
+            .select("id")
+            .eq("seller_user_id", sellerFocus)
+            .eq("route_date", routeDate)
+            .neq("status", "cancelada");
+          const customerIds = new Set(visitRows.map((visit) => visit.customer_id));
+          const routeIds = (routes.data || []).map((row) => row.id as string);
+          if (routeIds.length) {
+            const stops = await supabase
+              .from("field_route_stops")
+              .select("customer_id")
+              .in("route_id", routeIds);
+            for (const stop of stops.data || []) {
+              customerIds.add(stop.customer_id as string);
+            }
+          }
+          points = nextPoints.filter((point) => customerIds.has(point.customerId));
+          listed = nextEstablishments.filter((row) => customerIds.has(row.id));
         }
-        points = nextPoints.filter((point) => customerIds.has(point.customerId));
-        listed = nextEstablishments.filter((row) => customerIds.has(row.id));
-        const seller = await supabase.from("users").select("name").eq("id", sellerFocus).maybeSingle();
-        setFocusName((seller.data?.name as string) || "este vendedor");
       } else {
         setFocusName(null);
       }
@@ -190,13 +270,22 @@ function LogisticaMapaContent() {
       setCoverageZones(
         nextZones.error ? [] : nextZones.data.filter((z) => z.is_active)
       );
+      const nextRoles = nextTrail.error
+        ? new Map<string, string>()
+        : new Map(nextTrail.roleByUser);
+      for (const pos of nextLast.error ? [] : nextLast.data) {
+        if (pos.userRole) nextRoles.set(pos.userId, pos.userRole);
+      }
       setTrailByUser(
         nextTrail.error ? new Map() : groupTrailByUser(nextTrail.data)
       );
-      setLastPositions(nextLast.error ? [] : nextLast.data);
+      setRoleByUser(nextRoles);
+      setLastPositions(
+        nextLast.error ? [] : filterLivePositions(nextLast.data)
+      );
       setSchemaMissing(false);
       setSelectedId((prev) =>
-        points.some((p) => p.locationId === prev) ? prev : points[0]?.locationId ?? null
+        prev && points.some((p) => p.locationId === prev) ? prev : null
       );
     } catch (e: unknown) {
       const err = e as { message?: string };
@@ -208,6 +297,7 @@ function LogisticaMapaContent() {
         setEstablishments([]);
         setCoverageZones([]);
         setTrailByUser(new Map());
+        setRoleByUser(new Map());
         setLastPositions([]);
       } else {
         setError(err.message || "No se pudieron cargar ubicaciones");
@@ -215,7 +305,7 @@ function LogisticaMapaContent() {
     } finally {
       setLoading(false);
     }
-  }, [supabase, role, userId, roleLoading, sellerFocus]);
+  }, [supabase, role, userId, roleLoading, sellerFocus, focusKind]);
 
   useEffect(() => {
     void load();
@@ -233,8 +323,17 @@ function LogisticaMapaContent() {
             userIds: sellerFocus ? [sellerFocus] : undefined,
           }),
         ]);
-        if (!trail.error) setTrailByUser(groupTrailByUser(trail.data));
-        if (!last.error) setLastPositions(last.data);
+        if (!trail.error) {
+          setTrailByUser(groupTrailByUser(trail.data));
+          const nextRoles = new Map(trail.roleByUser);
+          if (!last.error) {
+            for (const pos of last.data) {
+              if (pos.userRole) nextRoles.set(pos.userId, pos.userRole);
+            }
+          }
+          setRoleByUser(nextRoles);
+        }
+        if (!last.error) setLastPositions(filterLivePositions(last.data));
       })();
     }, 30_000);
     return () => window.clearInterval(tick);
@@ -253,6 +352,21 @@ function LogisticaMapaContent() {
   );
   const livePos = lastPositions[0] ?? null;
   const signalAge = formatSignalAge(livePos?.recordedAt);
+  const liveVendors = useMemo(
+    () => lastPositions.filter((p) => p.userRole === "vendor"),
+    [lastPositions]
+  );
+  const liveDrivers = useMemo(
+    () => lastPositions.filter((p) => p.userRole === "repartidor"),
+    [lastPositions]
+  );
+  const liveOther = useMemo(
+    () =>
+      lastPositions.filter(
+        (p) => p.userRole !== "vendor" && p.userRole !== "repartidor"
+      ),
+    [lastPositions]
+  );
 
   const assignOptions = useMemo(() => {
     const selected = establishments.find((row) => row.id === assignCustomerId);
@@ -480,18 +594,18 @@ function LogisticaMapaContent() {
                 className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--logistica-muted)] hover:text-[var(--logistica-ink)]"
               >
                 <ArrowLeft className="size-3.5" />
-                Vendedores
+                Personal
               </Link>
             ) : null}
             <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">
               {tracking
-                ? `Seguimiento · ${focusName || "vendedor"}`
+                ? `Seguimiento · ${focusName || (focusKind === "repartidor" ? "repartidor" : "vendedor")}`
                 : "Mapa en vivo"}
             </h1>
             <p className="mt-1 text-sm text-[var(--logistica-muted)]">
               {tracking
-                ? "Traza GPS de hoy, posición actual y visitas del vendedor. Misma capa que el mapa en vivo."
-                : "Locales, cobertura, traza GPS y posición en vivo. Sin coordenadas inventadas."}
+                ? "Traza GPS de hoy y posición actual. Misma capa que el mapa en vivo."
+                : "Personal en vivo: vendedor rojo (V), repartidor azul (R). Toca un nombre en «En vivo ahora» para ir a su ubicación."}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -533,7 +647,8 @@ function LogisticaMapaContent() {
 
       {error ? <FieldError message={error} /> : null}
 
-      {loading || roleLoading ? (
+      {(loading && lastPositions.length === 0 && points.length === 0) ||
+      roleLoading ? (
         <FieldLoading label="Consultando ubicaciones…" />
       ) : schemaMissing ? (
         <FieldEmpty
@@ -550,6 +665,8 @@ function LogisticaMapaContent() {
               coverageZones={coverageZones}
               trailByUser={trailByUser}
               lastPositions={lastPositions}
+              roleByUser={roleByUser}
+              focusTarget={focusRequest}
               selectedId={selectedId}
               onSelect={setSelectedId}
               pickMode={Boolean(canWrite && assignCustomerId && !tracking)}
@@ -669,6 +786,18 @@ function LogisticaMapaContent() {
                       {withoutGeo.length}
                     </dd>
                   </div>
+                  <div>
+                    <dt className="text-[var(--logistica-muted)]">Vendedores</dt>
+                    <dd className="font-heading text-xl font-semibold text-[#C90012]">
+                      {liveVendors.length}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--logistica-muted)]">Repartidores</dt>
+                    <dd className="font-heading text-xl font-semibold text-[#0B3A66]">
+                      {liveDrivers.length}
+                    </dd>
+                  </div>
                   <div className="col-span-2">
                     <dt className="text-[var(--logistica-muted)]">
                       Check-ins de visita
@@ -678,6 +807,70 @@ function LogisticaMapaContent() {
                     </dd>
                   </div>
                 </dl>
+
+                {lastPositions.length > 0 ? (
+                  <div className="mt-4 space-y-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--logistica-muted)]">
+                      En vivo ahora
+                    </p>
+                    <ul className="space-y-1.5">
+                      {[...liveVendors, ...liveDrivers, ...liveOther].map((pos) => {
+                        const style = gpsRoleStyle(pos.userRole);
+                        const roleName = gpsRoleLabel(pos.userRole);
+                        const age = formatSignalAge(pos.recordedAt);
+                        const active = focusRequest?.userId === pos.userId;
+                        return (
+                          <li key={pos.userId}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFocusRequest({
+                                  userId: pos.userId,
+                                  lat: pos.lat,
+                                  lng: pos.lng,
+                                  nonce: Date.now(),
+                                  label: `${pos.userName || "Sin nombre"} · ${roleName} · ${age}`,
+                                })
+                              }
+                              className={`flex w-full items-center gap-2 rounded-md border px-2.5 py-2 text-left transition-colors hover:bg-[var(--logistica-subtle)] ${
+                                active
+                                  ? "bg-[var(--logistica-subtle)]"
+                                  : "border-[var(--logistica-line)]"
+                              }`}
+                              style={
+                                active
+                                  ? { borderColor: style.marker }
+                                  : undefined
+                              }
+                            >
+                              <span
+                                aria-hidden
+                                className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold text-white"
+                                style={{ background: style.marker }}
+                              >
+                                {style.letter}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-semibold text-[var(--logistica-ink)]">
+                                  {pos.userName || "Sin nombre"}
+                                </span>
+                                <span className="block text-[11px] text-[var(--logistica-muted)]">
+                                  {roleName} · {age}
+                                </span>
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs text-[var(--logistica-muted)]">
+                    Nadie en vivo. En la app del vendedor o del repartidor hay
+                    que dejar «Compartir ubicación» activo. Solo cuenta la
+                    señal de los últimos 15 minutos.
+                  </p>
+                )}
                 {bulkProgress ? (
                   <div className="mt-3 space-y-1.5">
                     <p className="text-xs text-[var(--logistica-muted)]">
@@ -712,17 +905,22 @@ function LogisticaMapaContent() {
             )}
 
             {canWrite && !tracking ? (
-              <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
-                <div className="flex items-center gap-2">
-                  <Crosshair className="size-4 text-[var(--logistica-red)]" />
-                  <h2 className="font-heading text-base font-semibold">
-                    Asignar GPS
-                  </h2>
-                </div>
-                <p className="mt-1 text-xs text-[var(--logistica-muted)]">
-                  Elige un local, haz clic en el mapa o usa tu ubicación, y
-                  guarda en `customer_locations`.
-                </p>
+              <details
+                className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4"
+                open={Boolean(assignCustomerId)}
+              >
+                <summary className="cursor-pointer list-none">
+                  <div className="flex items-center gap-2">
+                    <Crosshair className="size-4 text-[var(--logistica-red)]" />
+                    <h2 className="font-heading text-base font-semibold">
+                      Herramienta · ubicar locales
+                    </h2>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--logistica-muted)]">
+                    Solo para admin: poner o corregir el GPS de un establecimiento
+                    en el mapa. No es el seguimiento del vendedor/repartidor.
+                  </p>
+                </summary>
 
                 <label className="mt-4 block space-y-1.5">
                   <span className="text-xs font-semibold text-[var(--logistica-muted)]">
@@ -833,7 +1031,7 @@ function LogisticaMapaContent() {
                     {saveMessage}
                   </p>
                 ) : null}
-              </div>
+              </details>
             ) : null}
           </aside>
         </div>

@@ -12,8 +12,9 @@ export type FieldMapFilterState = {
 };
 
 export const DEFAULT_MAP_FILTERS: FieldMapFilterState = {
-  showEstablishments: true,
-  showVisits: true,
+  // Locales apagados por defecto: el mapa sirve primero para personal en vivo.
+  showEstablishments: false,
+  showVisits: false,
   showCoverageZones: true,
   showTrail: true,
   precision: "all",
