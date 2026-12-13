@@ -3,6 +3,9 @@ import { Icon, type IconName } from '../ui/Icon.tsx'
 
 const items: { to: string; label: string; end?: boolean; icon: IconName }[] = [
   { to: '/', label: 'Ruta', end: true, icon: 'bag' },
+  { to: '/recojo', label: 'Recojo', icon: 'clipboard' },
+  { to: '/transporte', label: 'Transporte', icon: 'truck' },
+  { to: '/jornada', label: 'Informe', icon: 'check' },
   { to: '/mapa', label: 'Mapa', icon: 'map' },
   { to: '/perfil', label: 'Perfil', icon: 'user' },
 ]

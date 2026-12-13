@@ -8,7 +8,11 @@ import { useTracking } from '../../hooks/useTracking.tsx'
 import { getSupabase } from '../../services/supabase.ts'
 import {
   fetchDriverTodayRoute,
+  formatRouteDay,
+  isRouteDateToday,
   routeKpis,
+  routeNeedsPickup,
+  routeNeedsVehicle,
   type DriverRouteStop,
   type DriverTodayRoute,
 } from '../../services/delivery.ts'
@@ -131,6 +135,8 @@ export function DeliveryPage() {
   }, [geoStops, gps.position?.lat, gps.position?.lng])
 
   const nextNav = nextStop ? navHref(nextStop) : null
+  const shiftBlocked = Boolean(route && (routeNeedsPickup(route) || routeNeedsVehicle(route)))
+  const carriedOver = Boolean(route && !isRouteDateToday(route.routeDate))
 
   return (
     <section className="ap-screen">
@@ -138,10 +144,10 @@ export function DeliveryPage() {
         <div className="ap-head-row">
           <div>
             <p className="ap-eyebrow">Reparto</p>
-            <h1 className="ap-title ap-title-sm">Ruta de hoy</h1>
+            <h1 className="ap-title ap-title-sm">{carriedOver ? 'Ruta abierta' : 'Ruta de hoy'}</h1>
             <p className="ap-sub">
               {route
-                ? `${route.code} · ${route.status}`
+                ? `${route.code} · ${route.status}${carriedOver ? ` · ${formatRouteDay(route.routeDate)}` : ''}`
                 : 'Pedidos asignados desde logística'}
               {tourPath
                 ? ` · ${formatDistance(tourPath.distanceMeters)} · ~${formatDuration(tourPath.durationSeconds)}`
@@ -200,13 +206,28 @@ export function DeliveryPage() {
           <div className="ap-empty-icon">
             <Icon name="bag" className="od-icon i-22" />
           </div>
-          <p className="ap-empty-title">Sin ruta de reparto hoy</p>
+          <p className="ap-empty-title">Sin ruta de reparto</p>
           <p className="ap-empty-text">
-            Cuando logística te asigne e inicie una ruta, aparece aquí con mapa y trazado.
+            Cuando logística te asigne una ruta, aparece aquí. Si dejaste una abierta, también se muestra.
           </p>
         </div>
       ) : (
         <>
+          {carriedOver && route ? (
+            <div className="ap-offline" style={{ marginBottom: 12 }}>
+              <Icon name="alert" className="od-icon i-16" />
+              <span>Esta ruta es del {formatRouteDay(route.routeDate)} y sigue abierta.</span>
+            </div>
+          ) : null}
+          {routeNeedsPickup(route) ? (
+            <Link className="ap-btn ap-btn-primary ap-btn-block" to="/recojo" style={{ marginBottom: 12 }}>
+              Recojo en agencia pendiente
+            </Link>
+          ) : routeNeedsVehicle(route) ? (
+            <Link className="ap-btn ap-btn-primary ap-btn-block" to="/transporte" style={{ marginBottom: 12 }}>
+              Falta placa y foto del transporte
+            </Link>
+          ) : null}
           <div className="ap-kpi-row">
             <div className="ap-kpi-chip">
               <strong>{kpis.pending}</strong>
@@ -280,9 +301,11 @@ export function DeliveryPage() {
                     Sin GPS
                   </span>
                 )}
-                <Link className="ap-btn ap-btn-secondary ap-btn-sm" to={`/parada/${nextStop.id}`}>
-                  <Icon name="check" className="od-icon i-16" /> Entregar
-                </Link>
+                {shiftBlocked ? null : (
+                  <Link className="ap-btn ap-btn-secondary ap-btn-sm" to={`/parada/${nextStop.id}`}>
+                    <Icon name="check" className="od-icon i-16" /> Entregar
+                  </Link>
+                )}
               </div>
             </div>
           ) : (
@@ -324,13 +347,15 @@ export function DeliveryPage() {
                         Navegar
                       </Link>
                     ) : null}
-                    <Link
-                      className="ap-btn ap-btn-primary ap-btn-sm"
-                      to={`/parada/${stop.id}`}
-                      style={{ flex: 1 }}
-                    >
-                      Abrir
-                    </Link>
+                    {shiftBlocked ? null : (
+                      <Link
+                        className="ap-btn ap-btn-primary ap-btn-sm"
+                        to={`/parada/${stop.id}`}
+                        style={{ flex: 1 }}
+                      >
+                        Abrir
+                      </Link>
+                    )}
                   </div>
                 </div>
               )

@@ -35,6 +35,47 @@ export type CloseDeliveryResult = {
   stock: { applied: boolean; skippedReason: string | null; lines: number };
 };
 
+type RouteForClose = {
+  id: string;
+  driver_user_id: string | null;
+  status: string;
+  pickup_confirmed_at?: string | null;
+  vehicle_reported_at?: string | null;
+};
+
+/** Si falta el SQL 025, solo se exige que la ruta esté en curso. */
+async function loadRouteForClose(
+  client: SupabaseClient,
+  routeId: string,
+): Promise<{ route: RouteForClose; shiftEnabled: boolean }> {
+  const full = await client
+    .from("delivery_routes")
+    .select("id,driver_user_id,status,pickup_confirmed_at,vehicle_reported_at")
+    .eq("id", routeId)
+    .maybeSingle();
+
+  const missingShift =
+    full.error &&
+    /pickup_confirmed_at|vehicle_reported_at|schema cache|does not exist/i.test(
+      full.error.message || "",
+    );
+
+  if (missingShift) {
+    const legacy = await client
+      .from("delivery_routes")
+      .select("id,driver_user_id,status")
+      .eq("id", routeId)
+      .maybeSingle();
+    if (legacy.error) throw legacy.error;
+    if (!legacy.data) throw new Error("Ruta no encontrada");
+    return { route: legacy.data, shiftEnabled: false };
+  }
+
+  if (full.error) throw full.error;
+  if (!full.data) throw new Error("Ruta no encontrada");
+  return { route: full.data, shiftEnabled: true };
+}
+
 async function resolveStopDestination(
   client: SupabaseClient,
   stop: {
@@ -88,13 +129,10 @@ export async function closeDeliveryStop(
   if (error) throw error;
   if (!stop) throw new Error("Parada no encontrada");
 
-  const { data: route, error: routeError } = await userClient
-    .from("delivery_routes")
-    .select("id,driver_user_id,status")
-    .eq("id", stop.route_id)
-    .maybeSingle();
-  if (routeError) throw routeError;
-  if (!route) throw new Error("Ruta no encontrada");
+  const { route, shiftEnabled } = await loadRouteForClose(
+    userClient,
+    stop.route_id,
+  );
 
   const isManager =
     input.actorRole === "admin" ||
@@ -110,6 +148,20 @@ export async function closeDeliveryStop(
     stop.status === "parcial";
   if (!open && stop.status !== input.status) {
     throw new Error(`La parada ya está cerrada (${stop.status})`);
+  }
+
+  if (route.status !== "en_curso") {
+    throw new Error(
+      "La ruta todavía no está en curso. Pide a logística que la inicie.",
+    );
+  }
+  if (shiftEnabled && !route.pickup_confirmed_at) {
+    throw new Error("Confirma el recojo en agencia antes de cerrar una parada.");
+  }
+  if (shiftEnabled && !route.vehicle_reported_at) {
+    throw new Error(
+      "Registra la placa y la foto del transporte antes de cerrar una parada.",
+    );
   }
 
   let dest = await resolveStopDestination(userClient, stop);

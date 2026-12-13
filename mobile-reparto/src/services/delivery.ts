@@ -4,7 +4,7 @@ import { distanceToLocalMeters, PRESENCE_RADIUS_METERS } from './geo.ts'
 /** Radio de entrega: visitas usan 100 m; aquí + holgura GPS. */
 export const DELIVERY_RADIUS_METERS = Math.max(PRESENCE_RADIUS_METERS, 120)
 
-export type CollectionMethod = 'efectivo' | 'transferencia' | 'iap' | 'ninguno'
+export type CollectionMethod = 'efectivo' | 'transferencia' | 'yape' | 'iap' | 'ninguno'
 
 export type OrderLinePreview = {
   id: string
@@ -41,7 +41,28 @@ export type DriverTodayRoute = {
   status: string
   routeDate: string
   notes: string | null
+  /** False si aún no está el SQL 025: no se bloquean las paradas. */
+  shiftEnabled: boolean
+  pickupConfirmedAt: string | null
+  pickupNotes: string | null
+  vehiclePlate: string | null
+  vehiclePhotoPath: string | null
+  vehicleReportedAt: string | null
   stops: DriverRouteStop[]
+}
+
+export type ProductBucket = {
+  key: string
+  name: string
+  unit: string | null
+  quantity: number
+}
+
+export type CollectionTotals = {
+  efectivo: number
+  yape: number
+  transferencia: number
+  iap: number
 }
 
 export type RouteKpis = {
@@ -62,6 +83,20 @@ function todayIso() {
   return `${now.getFullYear()}-${month}-${day}`
 }
 
+export function isRouteDateToday(routeDate: string) {
+  return routeDate === todayIso()
+}
+
+/** Fecha de ruta (YYYY-MM-DD) en hora local, sin el desfase de `new Date(iso)`. */
+export function formatRouteDay(routeDate: string) {
+  const [year, month, day] = routeDate.split('-').map(Number)
+  if (!year || !month || !day) return routeDate
+  return new Date(year, month - 1, day).toLocaleDateString('es-PE', {
+    day: 'numeric',
+    month: 'short',
+  })
+}
+
 function currentPosition() {
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     return Promise.resolve(null)
@@ -76,6 +111,59 @@ function currentPosition() {
   })
 }
 
+export function productKey(name: string, unit: string | null) {
+  return `${name.trim().toLowerCase()}|${(unit || '').trim().toLowerCase()}`
+}
+
+export function sumStopLines(stops: DriverRouteStop[], statuses: string[]): ProductBucket[] {
+  const map = new Map<string, ProductBucket>()
+  for (const stop of stops) {
+    if (!statuses.includes(stop.status)) continue
+    for (const line of stop.lines) {
+      const key = productKey(line.productName, line.unit)
+      const current = map.get(key) || {
+        key,
+        name: line.productName,
+        unit: line.unit,
+        quantity: 0,
+      }
+      current.quantity += line.quantity
+      map.set(key, current)
+    }
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'))
+}
+
+export function collectionTotals(stops: DriverRouteStop[]): CollectionTotals {
+  const totals: CollectionTotals = { efectivo: 0, yape: 0, transferencia: 0, iap: 0 }
+  for (const stop of stops) {
+    if (stop.status === 'fallido') continue
+    if (stop.collectionAmount == null || !stop.collectionMethod) continue
+    if (stop.collectionMethod === 'ninguno') continue
+    if (stop.collectionMethod in totals) {
+      totals[stop.collectionMethod] += stop.collectionAmount
+    }
+  }
+  return totals
+}
+
+export function routeNeedsPickup(route: DriverTodayRoute) {
+  return (
+    route.shiftEnabled &&
+    (route.status === 'planificada' || route.status === 'en_curso') &&
+    !route.pickupConfirmedAt
+  )
+}
+
+export function routeNeedsVehicle(route: DriverTodayRoute) {
+  return (
+    route.shiftEnabled &&
+    (route.status === 'planificada' || route.status === 'en_curso') &&
+    Boolean(route.pickupConfirmedAt) &&
+    !route.vehicleReportedAt
+  )
+}
+
 export function routeKpis(stops: DriverRouteStop[]): RouteKpis {
   let pending = 0
   let delivered = 0
@@ -88,25 +176,92 @@ export function routeKpis(stops: DriverRouteStop[]): RouteKpis {
   return { total: stops.length, pending, delivered, bounced }
 }
 
+const SHIFT_ROUTE_COLUMNS =
+  'id,code,status,route_date,notes,pickup_confirmed_at,pickup_notes,vehicle_plate,vehicle_photo_path,vehicle_reported_at'
+const LEGACY_ROUTE_COLUMNS = 'id,code,status,route_date,notes'
+
+type DriverRouteRow = {
+  id: string
+  code: string
+  status: string
+  route_date: string
+  notes?: string | null
+  pickup_confirmed_at?: string | null
+  pickup_notes?: string | null
+  vehicle_plate?: string | null
+  vehicle_photo_path?: string | null
+  vehicle_reported_at?: string | null
+}
+
+function missingShiftColumns(message: string) {
+  return /pickup_confirmed_at|vehicle_plate|vehicle_photo|schema cache|does not exist/i.test(message)
+}
+
+function isMissingTable(message: string) {
+  return /schema cache|PGRST205|does not exist/i.test(message)
+}
+
+/** Hoy si está planificada o en curso. Si no, la última abierta, aunque sea de otro día. */
+async function selectDriverRouteRow(
+  supabase: SupabaseClient,
+  driverUserId: string,
+  columns: string,
+  scope: 'today' | 'open',
+) {
+  let query = supabase
+    .from('delivery_routes')
+    .select(columns)
+    .eq('driver_user_id', driverUserId)
+    .neq('status', 'cancelada')
+
+  if (scope === 'today') {
+    query = query.eq('route_date', todayIso()).order('created_at', { ascending: false })
+  } else {
+    query = query
+      .in('status', ['planificada', 'en_curso'])
+      .order('route_date', { ascending: false })
+      .order('created_at', { ascending: false })
+  }
+
+  return query.limit(1)
+}
+
 export async function fetchDriverTodayRoute(
   supabase: SupabaseClient,
   driverUserId: string,
 ): Promise<DriverTodayRoute | null> {
-  const { data: routes, error } = await supabase
-    .from('delivery_routes')
-    .select('id,code,status,route_date,notes')
-    .eq('driver_user_id', driverUserId)
-    .eq('route_date', todayIso())
-    .neq('status', 'cancelada')
-    .order('created_at', { ascending: false })
-    .limit(1)
+  let shiftEnabled = true
+  let selected = await selectDriverRouteRow(supabase, driverUserId, SHIFT_ROUTE_COLUMNS, 'today')
 
-  if (error) {
-    if (/schema cache|PGRST205|does not exist/i.test(error.message)) return null
-    throw error
+  if (selected.error && missingShiftColumns(selected.error.message)) {
+    shiftEnabled = false
+    selected = await selectDriverRouteRow(supabase, driverUserId, LEGACY_ROUTE_COLUMNS, 'today')
   }
-  const route = routes?.[0]
-  if (!route) return null
+
+  if (selected.error) {
+    if (isMissingTable(selected.error.message)) return null
+    throw selected.error
+  }
+
+  let row = (selected.data?.[0] as unknown as DriverRouteRow | undefined) || null
+  const todayIsOpen = row?.status === 'planificada' || row?.status === 'en_curso'
+  if (!todayIsOpen) {
+    const open = await selectDriverRouteRow(
+      supabase,
+      driverUserId,
+      shiftEnabled ? SHIFT_ROUTE_COLUMNS : LEGACY_ROUTE_COLUMNS,
+      'open',
+    )
+    if (open.error) {
+      if (isMissingTable(open.error.message)) return null
+      throw open.error
+    }
+    const openRow = (open.data?.[0] as unknown as DriverRouteRow | undefined) || null
+    if (openRow) row = openRow
+  }
+
+  if (!row) return null
+  const route = { ...row, shiftEnabled }
 
   const { data: stops, error: stopError } = await supabase
     .from('route_stops')
@@ -147,6 +302,12 @@ async function buildRoutePayload(
     status: string
     route_date: string
     notes?: string | null
+    pickup_confirmed_at?: string | null
+    pickup_notes?: string | null
+    vehicle_plate?: string | null
+    vehicle_photo_path?: string | null
+    vehicle_reported_at?: string | null
+    shiftEnabled: boolean
   },
   stops: Array<Record<string, unknown>>,
   legacy: boolean,
@@ -225,6 +386,12 @@ async function buildRoutePayload(
     status: String(route.status),
     routeDate: String(route.route_date),
     notes: route.notes ? String(route.notes) : null,
+    shiftEnabled: route.shiftEnabled,
+    pickupConfirmedAt: route.pickup_confirmed_at ? String(route.pickup_confirmed_at) : null,
+    pickupNotes: route.pickup_notes ? String(route.pickup_notes) : null,
+    vehiclePlate: route.vehicle_plate ? String(route.vehicle_plate) : null,
+    vehiclePhotoPath: route.vehicle_photo_path ? String(route.vehicle_photo_path) : null,
+    vehicleReportedAt: route.vehicle_reported_at ? String(route.vehicle_reported_at) : null,
     stops: stops.map((stop) => {
       const orderId = String(stop.order_id)
       const customerId = customerByOrder.get(orderId)
@@ -596,4 +763,117 @@ export async function signedDeliveryEvidenceUrl(
     .createSignedUrl(storagePath, 60 * 30)
   if (error) throw error
   return data.signedUrl
+}
+
+function shiftSchemaMessage(message: string) {
+  if (/pickup_|vehicle_|delivery_pickup_lines|schema cache|does not exist|PGRST205/i.test(message)) {
+    return 'Falta aplicar el SQL 025 (jornada) en Supabase.'
+  }
+  return message
+}
+
+export type PickupLineInput = {
+  productName: string
+  presentationLabel: string | null
+  expectedQty: number
+  receivedQty: number
+  note: string | null
+}
+
+export async function confirmPickup(
+  supabase: SupabaseClient,
+  input: { routeId: string; notes: string | null; lines: PickupLineInput[] },
+) {
+  const removed = await supabase.from('delivery_pickup_lines').delete().eq('route_id', input.routeId)
+  if (removed.error) throw new Error(shiftSchemaMessage(removed.error.message))
+
+  if (input.lines.length) {
+    const inserted = await supabase.from('delivery_pickup_lines').insert(
+      input.lines.map((line) => ({
+        route_id: input.routeId,
+        product_name: line.productName,
+        presentation_label: line.presentationLabel,
+        expected_qty: line.expectedQty,
+        received_qty: line.receivedQty,
+        note: line.note,
+      })),
+    )
+    if (inserted.error) throw new Error(shiftSchemaMessage(inserted.error.message))
+  }
+
+  const updated = await supabase
+    .from('delivery_routes')
+    .update({
+      pickup_confirmed_at: new Date().toISOString(),
+      pickup_notes: input.notes,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', input.routeId)
+  if (updated.error) throw new Error(shiftSchemaMessage(updated.error.message))
+}
+
+export function normalizePlate(raw: string) {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+
+export async function saveVehicle(
+  supabase: SupabaseClient,
+  input: { routeId: string; plate: string; file: File },
+) {
+  const plate = normalizePlate(input.plate)
+  if (plate.length < 5 || plate.length > 8) {
+    throw new Error('La placa debe tener entre 5 y 8 letras o números.')
+  }
+  if (!input.file.type.startsWith('image/')) {
+    throw new Error('La foto del vehículo tiene que ser JPEG, PNG o WebP.')
+  }
+  if (input.file.size > MAX_BYTES) {
+    throw new Error('La imagen no puede superar 5 MB.')
+  }
+  const ext =
+    input.file.type === 'image/png' ? 'png' : input.file.type === 'image/webp' ? 'webp' : 'jpg'
+  const path = `route/${input.routeId}/vehiculo.${ext}`
+  const uploaded = await supabase.storage.from(EVIDENCE_BUCKET).upload(path, input.file, {
+    cacheControl: '3600',
+    upsert: true,
+    contentType: input.file.type,
+  })
+  if (uploaded.error) {
+    const msg = /bucket|not found|policy|row-level/i.test(uploaded.error.message)
+      ? 'No se pudo guardar la foto. Aplica el SQL 025 (foto del vehículo).'
+      : uploaded.error.message
+    throw new Error(msg)
+  }
+
+  const updated = await supabase
+    .from('delivery_routes')
+    .update({
+      vehicle_plate: plate,
+      vehicle_photo_path: path,
+      vehicle_reported_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', input.routeId)
+  if (updated.error) throw new Error(shiftSchemaMessage(updated.error.message))
+  return { plate, path }
+}
+
+export async function closeDriverShift(supabase: SupabaseClient, routeId: string) {
+  const { data: stops, error } = await supabase
+    .from('route_stops')
+    .select('status')
+    .eq('route_id', routeId)
+  if (error) throw error
+  const pending = (stops || []).some((s) => s.status === 'pendiente' || s.status === 'en_camino')
+  if (pending) throw new Error('Aún hay locales sin entrega ni rebote.')
+
+  const updated = await supabase
+    .from('delivery_routes')
+    .update({
+      status: 'cerrada',
+      closed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', routeId)
+  if (updated.error) throw updated.error
 }

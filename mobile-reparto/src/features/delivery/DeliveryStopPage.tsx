@@ -11,6 +11,8 @@ import {
   DELIVERY_RADIUS_METERS,
   fetchStopDetail,
   listDeliveryEvidences,
+  routeNeedsPickup,
+  routeNeedsVehicle,
   signedDeliveryEvidenceUrl,
   uploadDeliveryEvidence,
   type CollectionMethod,
@@ -22,7 +24,11 @@ type Mode = 'view' | 'entrega' | 'rebote'
 
 const COLLECTION_OPTIONS: { value: CollectionMethod; label: string }[] = [
   { value: 'efectivo', label: 'Efectivo' },
+  { value: 'yape', label: 'Yape' },
   { value: 'transferencia', label: 'Transfer.' },
+]
+
+const COLLECTION_EXTRA: { value: CollectionMethod; label: string }[] = [
   { value: 'iap', label: 'IAP' },
   { value: 'ninguno', label: 'Sin cobro' },
 ]
@@ -57,6 +63,13 @@ export function DeliveryStopPage() {
   const [podNotes, setPodNotes] = useState('')
 
   const open = stop?.status === 'pendiente' || stop?.status === 'en_camino'
+
+  useEffect(() => {
+    if (!route) return
+    if (routeNeedsPickup(route) || routeNeedsVehicle(route)) {
+      navigate('/', { replace: true })
+    }
+  }, [route, navigate])
 
   const arrival = useMemo(
     () =>
@@ -438,8 +451,22 @@ export function DeliveryStopPage() {
 
               <div className="ap-field">
                 <p className="ap-label">Método de cobro</p>
-                <div className="ap-seg is-4" role="radiogroup" aria-label="Cobro">
+                <div className="ap-seg" role="radiogroup" aria-label="Cobro">
                   {COLLECTION_OPTIONS.map((opt) => (
+                    <label key={opt.value}>
+                      <input
+                        type="radio"
+                        name="collection"
+                        value={opt.value}
+                        checked={collectionMethod === opt.value}
+                        onChange={() => setCollectionMethod(opt.value)}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="ap-seg is-2" role="radiogroup" aria-label="Otros cobros" style={{ marginTop: 6 }}>
+                  {COLLECTION_EXTRA.map((opt) => (
                     <label key={opt.value}>
                       <input
                         type="radio"

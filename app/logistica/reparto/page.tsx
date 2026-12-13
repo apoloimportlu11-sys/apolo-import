@@ -72,6 +72,13 @@ function formatTime(value: string | null | undefined) {
   }
 }
 
+function money(value: number | null | undefined) {
+  return new Intl.NumberFormat("es-PE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value || 0);
+}
+
 function formatDateTime(value: string | null | undefined) {
   if (!value) return "—";
   try {
@@ -681,6 +688,22 @@ export default function LogisticaRepartoPage() {
                                 ? "· ocultar paradas"
                                 : "· ver POD / paradas"}
                             </span>
+                          </p>
+                          <p className="mt-1 text-xs text-[var(--logistica-ink)]">
+                            {route.pickup_confirmed_at
+                              ? "Recojo confirmado"
+                              : "Recojo pendiente"}
+                            {" · "}
+                            {route.vehicle_plate
+                              ? `Placa ${route.vehicle_plate}`
+                              : "Sin placa"}
+                          </p>
+                          <p className="mt-0.5 text-xs tabular-nums text-[var(--logistica-muted)]">
+                            Efectivo S/ {money(route.collections?.efectivo)}
+                            {" · "}
+                            Yape S/ {money(route.collections?.yape)}
+                            {" · "}
+                            Transferencia S/ {money(route.collections?.transferencia)}
                           </p>
                         </button>
                         <div className="flex flex-wrap items-center gap-2">

@@ -255,6 +255,9 @@
     }
     .ap-btn:active { transform: translateY(1px); }
     .ap-btn-primary { background: var(--ap-red); color: var(--ap-on-primary); }
+    /* `.ap-app button { color: inherit }` pesa más que la clase sola: sin esto el texto queda oscuro sobre rojo. */
+    .ap-app .ap-btn-primary { color: var(--ap-on-primary); }
+    .ap-app .ap-btn-danger { color: var(--ap-red); }
     .ap-btn-primary:hover { background: var(--ap-red-deep); }
     .ap-btn-secondary { background: var(--ap-surface); color: var(--ap-ink); border-color: var(--ap-line-strong); }
     .ap-btn-secondary:hover { border-color: var(--ap-ink-2); }
@@ -817,7 +820,7 @@
       position: relative;
       z-index: 30;
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 2px;
       width: 100%;
       padding: 6px 4px max(6px, env(safe-area-inset-bottom, 0px));

@@ -19,7 +19,7 @@ const bodySchema = z.object({
   receivedByDoc: z.string().trim().max(40).nullable().optional(),
   receivedByRelation: z.string().trim().max(40).nullable().optional(),
   collectionMethod: z
-    .enum(["efectivo", "transferencia", "iap", "ninguno"])
+    .enum(["efectivo", "transferencia", "yape", "iap", "ninguno"])
     .nullable()
     .optional(),
   collectionAmount: z.number().finite().nullable().optional(),
@@ -114,7 +114,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, ...result }, { headers });
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : "No se pudo cerrar la entrega";
-    const status = /radio|GPS|geocod|motivo|quién|asignada/i.test(message)
+    const status = /radio|GPS|geocod|motivo|quién|asignada|menos de \d+ m|del local|ya está cerrada|no encontrada|distancia|en curso|recojo|transporte/i.test(
+      message
+    )
       ? 400
       : 500;
     return NextResponse.json({ message }, { status, headers });

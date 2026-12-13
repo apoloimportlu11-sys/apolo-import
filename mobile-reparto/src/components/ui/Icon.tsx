@@ -25,6 +25,7 @@ export type IconName =
   | 'sync'
   | 'info'
   | 'camera'
+  | 'truck'
 
 const marks: Record<IconName, ReactNode> = {
   home: (
@@ -159,6 +160,14 @@ const marks: Record<IconName, ReactNode> = {
     <>
       <path d="M4.5 8.5h3l1.4-2h6.2l1.4 2H19.5A1.5 1.5 0 0 1 21 10v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5V10a1.5 1.5 0 0 1 1.5-1.5Z" />
       <circle cx="12" cy="14" r="3.2" />
+    </>
+  ),
+  truck: (
+    <>
+      <path d="M3 7.5h11v8H3z" />
+      <path d="M14 10.5h4.2L21 14v1.5h-7z" />
+      <circle cx="7" cy="17.5" r="1.6" />
+      <circle cx="17" cy="17.5" r="1.6" />
     </>
   ),
 }

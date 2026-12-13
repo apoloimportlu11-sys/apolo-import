@@ -70,9 +70,19 @@ export type DeliveryRoute = {
   warehouse_name?: string | null;
   stops_count?: number;
   stops_done?: number;
+  pickup_confirmed_at?: string | null;
+  pickup_notes?: string | null;
+  vehicle_plate?: string | null;
+  vehicle_photo_path?: string | null;
+  vehicle_reported_at?: string | null;
+  collections?: {
+    efectivo: number;
+    yape: number;
+    transferencia: number;
+  };
 };
 
-export type CollectionMethod = "efectivo" | "transferencia" | "iap" | "ninguno";
+export type CollectionMethod = "efectivo" | "transferencia" | "yape" | "iap" | "ninguno";
 
 export type RouteStop = {
   id: string;
@@ -116,6 +126,7 @@ export type RouteStopEvidence = {
 export const COLLECTION_METHOD_LABELS: Record<CollectionMethod, string> = {
   efectivo: "Efectivo",
   transferencia: "Transferencia",
+  yape: "Yape",
   iap: "IAP",
   ninguno: "Sin cobro",
 };
@@ -321,26 +332,62 @@ export async function fetchDeliveryRoutes(
   const warehouseIds = [...new Set(routes.map((r) => r.warehouse_id).filter(Boolean))] as string[];
   const routeIds = routes.map((r) => r.id);
 
-  const [driversRes, warehousesRes, stopsRes] = await Promise.all([
+  const [driversRes, warehousesRes, stopsFirst] = await Promise.all([
     driverIds.length
       ? supabase.from("users").select("id,name").in("id", driverIds)
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
     warehouseIds.length
       ? supabase.from("warehouses").select("id,name").in("id", warehouseIds)
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
-    supabase.from("route_stops").select("route_id,status").in("route_id", routeIds),
+    supabase
+      .from("route_stops")
+      .select("route_id,status,collection_method,collection_amount")
+      .in("route_id", routeIds),
   ]);
+
+  let stopRows = stopsFirst.data || [];
+  if (
+    stopsFirst.error &&
+    /collection_method|collection_amount|schema cache|does not exist/i.test(
+      stopsFirst.error.message || ""
+    )
+  ) {
+    const fallback = await supabase
+      .from("route_stops")
+      .select("route_id,status")
+      .in("route_id", routeIds);
+    if (fallback.error) throw fallback.error;
+    stopRows = (fallback.data || []) as typeof stopRows;
+  } else if (stopsFirst.error) {
+    throw stopsFirst.error;
+  }
 
   const driverMap = new Map((driversRes.data || []).map((d) => [d.id, d.name]));
   const whMap = new Map((warehousesRes.data || []).map((w) => [w.id, w.name]));
   const stopStats = new Map<string, { total: number; done: number }>();
-  for (const stop of stopsRes.data || []) {
+  const collections = new Map<
+    string,
+    { efectivo: number; yape: number; transferencia: number }
+  >();
+  for (const stop of stopRows) {
     const current = stopStats.get(stop.route_id) || { total: 0, done: 0 };
     current.total += 1;
     if (stop.status === "entregado" || stop.status === "parcial" || stop.status === "fallido") {
       current.done += 1;
     }
     stopStats.set(stop.route_id, current);
+
+    const method = (stop as { collection_method?: string | null }).collection_method;
+    const amount = Number((stop as { collection_amount?: number | null }).collection_amount || 0);
+    if (method === "efectivo" || method === "yape" || method === "transferencia") {
+      const bag = collections.get(stop.route_id) || {
+        efectivo: 0,
+        yape: 0,
+        transferencia: 0,
+      };
+      bag[method] += amount;
+      collections.set(stop.route_id, bag);
+    }
   }
 
   return routes.map((route) => ({
@@ -349,6 +396,11 @@ export async function fetchDeliveryRoutes(
     warehouse_name: route.warehouse_id ? whMap.get(route.warehouse_id) || null : null,
     stops_count: stopStats.get(route.id)?.total || 0,
     stops_done: stopStats.get(route.id)?.done || 0,
+    collections: collections.get(route.id) || {
+      efectivo: 0,
+      yape: 0,
+      transferencia: 0,
+    },
   }));
 }
 

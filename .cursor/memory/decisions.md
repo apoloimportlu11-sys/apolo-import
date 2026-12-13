@@ -1,5 +1,12 @@
 # Decisions
 
+## [DEC-019] Cierre de parada solo con ruta en curso y jornada hecha
+- **Date**: 2026-12-12
+- **Choice**: `closeDeliveryStop` exige `delivery_routes.status = en_curso`. Si existen las columnas del SQL `025`, también exige recojo confirmado y transporte registrado. La app prioriza la ruta de hoy si está `planificada` o `en_curso`; si no, muestra la última abierta y oculta «Entregar» / «Abrir» hasta completar esos pasos.
+- **Reason**: El bloqueo vivía solo en el cliente: una parada se cerró antes de iniciar la ruta, y una ruta `en_curso` de otro día desaparecía de la app.
+- **Trade-offs**: Un gestor tampoco puede cerrar la parada por API antes de iniciar la ruta y de la jornada. Sin SQL `025` solo se exige `en_curso`.
+- **Files affected**: `lib/logistics/delivery-close.ts`, `app/api/logistica/delivery/close/route.ts`, `mobile-reparto/src/services/delivery.ts`, `mobile-reparto/src/features/delivery/DeliveryPage.tsx`
+
 ## [DEC-018] Entrega solo en radio + stock al cerrar POD
 - **Date**: 2026-12-10
 - **Choice**: Geocerca ~120 m en app repartidor; cierre vía `/api/logistica/delivery/close` (Bearer) con service role para descontar stock (`delivery_salida`). Si ya hubo picking completado, no se vuelve a descontar. Hub `/logistica/reparto` muestra POD (hora, cobro, fotos) + pestaña Rebotes.
