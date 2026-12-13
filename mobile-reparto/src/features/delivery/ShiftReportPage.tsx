@@ -9,6 +9,7 @@ import {
   fetchDriverTodayRoute,
   formatRouteDay,
   isRouteDateToday,
+  ROUTE_STATUS_LABEL,
   routeKpis,
   sumStopLines,
   type DriverTodayRoute,
@@ -118,7 +119,7 @@ export function ShiftReportPage() {
             <h1 className="ap-title ap-title-sm">Informe de jornada</h1>
             <p className="ap-sub">
               {route
-                ? `${route.code} · ${route.status}${
+                ? `${route.code} · ${ROUTE_STATUS_LABEL[route.status] || route.status}${
                     isRouteDateToday(route.routeDate) ? '' : ` · ${formatRouteDay(route.routeDate)}`
                   }`
                 : 'Ruta de hoy'}
@@ -190,7 +191,7 @@ export function ShiftReportPage() {
             </button>
           )}
 
-          {notice ? <p className="ap-sub">{notice}</p> : null}
+          {notice && !closed ? <p className="ap-sub">{notice}</p> : null}
           {error ? (
             <p className="ap-error is-visible" role="alert">
               {error}

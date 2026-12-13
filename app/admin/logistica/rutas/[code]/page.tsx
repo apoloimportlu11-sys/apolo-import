@@ -14,6 +14,7 @@ import {
   mapsUrl,
   readBrowserPosition,
   ROUTE_STATUS_LABELS,
+  routeShiftBlockReason,
   startRoute,
   STOP_STATUS_LABELS,
   updateStopDelivery,
@@ -123,6 +124,7 @@ export default function RutaDetailPage() {
         checkinLat: lat,
         checkinLng: lng,
         actorId: userId,
+        enforceShift: role === "repartidor",
       });
       toast.success(STOP_STATUS_LABELS[status]);
       await load();
@@ -154,6 +156,10 @@ export default function RutaDetailPage() {
   }
 
   const stops = route.stops || [];
+  const shiftBlock =
+    role === "repartidor" && route.status === "en_curso"
+      ? routeShiftBlockReason(route)
+      : null;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 pb-10">
@@ -247,7 +253,13 @@ export default function RutaDetailPage() {
                 )}
               </div>
 
-              {!done && route.status === "en_curso" && canDeliver && (
+              {!done && shiftBlock && (
+                <p className="mt-3 rounded-lg border border-[var(--admin-line)] px-3 py-2 text-xs text-[var(--admin-muted)]">
+                  {shiftBlock} Complétalo en la app del repartidor para registrar la entrega.
+                </p>
+              )}
+
+              {!done && route.status === "en_curso" && canDeliver && !shiftBlock && (
                 <div className="mt-3 space-y-2">
                   <textarea
                     className="w-full rounded-lg border border-[var(--admin-line)] bg-[var(--admin-input)] px-3 py-2 text-sm"

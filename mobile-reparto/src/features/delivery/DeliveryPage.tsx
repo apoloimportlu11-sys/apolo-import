@@ -10,6 +10,7 @@ import {
   fetchDriverTodayRoute,
   formatRouteDay,
   isRouteDateToday,
+  ROUTE_STATUS_LABEL,
   routeKpis,
   routeNeedsPickup,
   routeNeedsVehicle,
@@ -147,9 +148,9 @@ export function DeliveryPage() {
             <h1 className="ap-title ap-title-sm">{carriedOver ? 'Ruta abierta' : 'Ruta de hoy'}</h1>
             <p className="ap-sub">
               {route
-                ? `${route.code} · ${route.status}${carriedOver ? ` · ${formatRouteDay(route.routeDate)}` : ''}`
+                ? `${route.code} · ${ROUTE_STATUS_LABEL[route.status] || route.status}${carriedOver ? ` · ${formatRouteDay(route.routeDate)}` : ''}`
                 : 'Pedidos asignados desde logística'}
-              {tourPath
+              {tourPath && tourPath.distanceMeters > 0
                 ? ` · ${formatDistance(tourPath.distanceMeters)} · ~${formatDuration(tourPath.durationSeconds)}`
                 : ''}
             </p>
@@ -310,8 +311,19 @@ export function DeliveryPage() {
             </div>
           ) : (
             <div className="ap-next-card">
-              <p className="ap-list-title">Ruta cerrada</p>
-              <p className="ap-list-sub">No quedan paradas pendientes.</p>
+              <p className="ap-list-title">
+                {route.status === 'cerrada' ? 'Ruta cerrada' : 'Paradas completadas'}
+              </p>
+              <p className="ap-list-sub">
+                {route.status === 'cerrada'
+                  ? 'No quedan paradas pendientes.'
+                  : 'Revisa el informe y cierra la jornada.'}
+              </p>
+              {route.status === 'cerrada' ? null : (
+                <Link className="ap-btn ap-btn-primary ap-btn-sm" to="/jornada" style={{ marginTop: 10 }}>
+                  Ir al informe
+                </Link>
+              )}
             </div>
           )}
 

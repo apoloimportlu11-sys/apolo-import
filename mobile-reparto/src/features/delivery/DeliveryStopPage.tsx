@@ -542,6 +542,7 @@ export function DeliveryStopPage() {
                   onChange={(e) => {
                     const files = Array.from(e.target.files || [])
                     setPhotos((prev) => [...prev, ...files].slice(0, 6))
+                    if (files.length) setError(null)
                     e.currentTarget.value = ''
                   }}
                 />

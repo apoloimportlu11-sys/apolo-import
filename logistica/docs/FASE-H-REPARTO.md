@@ -20,7 +20,11 @@ status confirmado         alista → arma ruta → inicia      entrega / rebote 
    - Geocerca ~120 m: el formulario solo se habilita al llegar al local (GPS destino).
    - Cierre vía `/api/logistica/delivery/close` → descuenta stock (`delivery_salida`) si no hubo picking previo.
 8. Informe de jornada en la app (`/jornada`): productos entregados, parciales y rebotados, más totales de efectivo, Yape y transferencia. Cerrar jornada solo sin paradas abiertas.
-9. Hub: ficha de ruta con recojo, placa y esos tres totales. Expandir para ver POD (hora, cobro, receptor, fotos, stock) + pestaña Rebotes.
+9. Hub: ficha de ruta con recojo, placa y esos tres totales. Si el recojo trae faltantes o sobrantes, la fila lo marca con «N diferencias en el recojo». Al expandir aparece la tarjeta «Jornada del repartidor» (esperado vs recibido con notas, observación general, placa y foto del vehículo, productos entregados / parciales / rebotados) y después el POD de cada parada (hora, cobro, receptor, fotos, stock). Pestaña Rebotes aparte.
+10. Hub: admin/supervisor tienen «Cerrar ruta» en las rutas `en_curso` (pide confirmación; falla si quedan paradas pendientes o en camino).
+11. Pantalla antigua `/admin/logistica/rutas/[code]`: para el rol repartidor no muestra los botones de cierre hasta que haya recojo y transporte, y `updateStopDelivery` lo valida. Es un control del lado del navegador; la garantía real está en `/api/logistica/delivery/close`.
+12. Stock al entregar: antes de descontar se comprueba que el almacén cubra todas las líneas. Si no alcanza, la entrega igual queda registrada (el repartidor no ve error), la respuesta trae `stock.skippedReason = "stock_pendiente"` con el detalle, se anota `audit_events` `delivery_stock_pendiente` y el hub marca la parada con «Stock sin descontar». Si el pedido ya tenía picking completado, no se descuenta dos veces (`picking_previo`).
+13. Hub, pestaña «Reporte» (admin/supervisor): filtros desde/hasta (atajos Hoy, 7 y 30 días) y repartidor; tarjetas de totales, tabla por repartidor, tabla de rutas del período con alertas (diferencias de recojo, stock sin descontar), rebotes del período y exportación CSV (una fila por ruta). Hasta 500 rutas por consulta.
 
 ## SQL
 

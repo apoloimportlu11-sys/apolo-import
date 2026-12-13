@@ -83,6 +83,13 @@ function todayIso() {
   return `${now.getFullYear()}-${month}-${day}`
 }
 
+export const ROUTE_STATUS_LABEL: Record<string, string> = {
+  planificada: 'Planificada',
+  en_curso: 'En curso',
+  cerrada: 'Cerrada',
+  cancelada: 'Cancelada',
+}
+
 export function isRouteDateToday(routeDate: string) {
   return routeDate === todayIso()
 }

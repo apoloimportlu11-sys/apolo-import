@@ -96,6 +96,9 @@ export async function applyDeliveryStockForStop(
   const orderCode = String(order.code || order.id);
   let appliedLines = 0;
 
+  // Revisa todas las líneas antes de tocar nada: así un pedido nunca queda descontado a medias.
+  await assertWarehouseCoversLines(supabase, warehouseId, deductable);
+
   for (const line of deductable) {
     const qty = Math.trunc(Number(line.quantity) || 0);
     if (qty <= 0 || !line.product_id) continue;
@@ -129,6 +132,60 @@ export async function applyDeliveryStockForStop(
   });
 
   return { applied: true, skippedReason: null, lines: appliedLines };
+}
+
+type StockLine = {
+  product_id?: string | null;
+  presentation_id?: string | null;
+  product_name?: string | null;
+  quantity?: number | string | null;
+};
+
+/** Falla antes de descontar si el almacén no cubre alguna línea (sin tocar stock). */
+async function assertWarehouseCoversLines(
+  supabase: SupabaseClient,
+  warehouseId: string,
+  lines: StockLine[]
+) {
+  const needed = new Map<string, { line: StockLine; qty: number }>();
+  for (const line of lines) {
+    const qty = Math.trunc(Number(line.quantity) || 0);
+    if (!line.product_id || qty <= 0) continue;
+    const key = `${line.product_id}|${line.presentation_id || ""}`;
+    const prev = needed.get(key);
+    needed.set(key, { line, qty: (prev?.qty || 0) + qty });
+  }
+
+  const shortages: string[] = [];
+  for (const { line, qty } of needed.values()) {
+    let query = supabase
+      .from("warehouse_stock")
+      .select("qty")
+      .eq("warehouse_id", warehouseId)
+      .eq("product_id", String(line.product_id));
+    query = line.presentation_id
+      ? query.eq("presentation_id", String(line.presentation_id))
+      : query.is("presentation_id", null);
+    const { data, error } = await query.maybeSingle();
+    if (error) throw error;
+    const available = Number(data?.qty) || 0;
+    if (available < qty) {
+      shortages.push(`${line.product_name || line.product_id} (hay ${available}, necesita ${qty})`);
+    }
+  }
+
+  if (shortages.length) {
+    throw new DeliveryStockShortageError(
+      `Stock insuficiente en el almacén: ${shortages.join("; ")}`
+    );
+  }
+}
+
+export class DeliveryStockShortageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DeliveryStockShortageError";
+  }
 }
 
 async function markStockApplied(supabase: SupabaseClient, stopId: string) {
@@ -199,6 +256,11 @@ async function applyDeliveryStockForStopLegacy(
   if (!warehouseId) throw new Error("No hay almacén para descontar stock");
 
   let appliedLines = 0;
+  await assertWarehouseCoversLines(
+    supabase,
+    warehouseId,
+    (lines || []).filter((line) => line.product_id && (Number(line.quantity) || 0) > 0)
+  );
   for (const line of lines || []) {
     const qty = Math.trunc(Number(line.quantity) || 0);
     if (!line.product_id || qty <= 0) continue;

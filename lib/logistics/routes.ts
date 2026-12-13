@@ -75,12 +75,64 @@ export type DeliveryRoute = {
   vehicle_plate?: string | null;
   vehicle_photo_path?: string | null;
   vehicle_reported_at?: string | null;
+  /** Líneas del recojo donde lo recibido no coincide con lo esperado. */
+  pickup_issues?: number;
   collections?: {
     efectivo: number;
     yape: number;
     transferencia: number;
   };
 };
+
+export type PickupLine = {
+  id: string;
+  route_id: string;
+  product_name: string;
+  presentation_label?: string | null;
+  expected_qty: number;
+  received_qty: number;
+  note?: string | null;
+};
+
+export type ProductTotal = {
+  key: string;
+  name: string;
+  presentation: string | null;
+  quantity: number;
+};
+
+export type RouteShiftDetail = {
+  pickupLines: PickupLine[];
+  vehiclePhotoUrl: string | null;
+  delivered: ProductTotal[];
+  partial: ProductTotal[];
+  bounced: ProductTotal[];
+};
+
+/**
+ * Motivo por el que el repartidor aún no puede cerrar paradas, o null si puede.
+ * Si faltan las columnas del SQL 025 (`pickup_confirmed_at` undefined) solo exige ruta en curso.
+ */
+export function routeShiftBlockReason(
+  route: Pick<
+    DeliveryRoute,
+    "status" | "pickup_confirmed_at" | "vehicle_reported_at"
+  >
+): string | null {
+  if (route.status !== "en_curso") {
+    return "La ruta todavía no está en curso.";
+  }
+  const shiftEnabled =
+    route.pickup_confirmed_at !== undefined ||
+    route.vehicle_reported_at !== undefined;
+  if (shiftEnabled && !route.pickup_confirmed_at) {
+    return "El repartidor aún no confirmó el recojo en agencia.";
+  }
+  if (shiftEnabled && !route.vehicle_reported_at) {
+    return "El repartidor aún no registró la placa y la foto del transporte.";
+  }
+  return null;
+}
 
 export type CollectionMethod = "efectivo" | "transferencia" | "yape" | "iap" | "ninguno";
 
@@ -332,7 +384,7 @@ export async function fetchDeliveryRoutes(
   const warehouseIds = [...new Set(routes.map((r) => r.warehouse_id).filter(Boolean))] as string[];
   const routeIds = routes.map((r) => r.id);
 
-  const [driversRes, warehousesRes, stopsFirst] = await Promise.all([
+  const [driversRes, warehousesRes, stopsFirst, pickupRes] = await Promise.all([
     driverIds.length
       ? supabase.from("users").select("id,name").in("id", driverIds)
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
@@ -343,7 +395,18 @@ export async function fetchDeliveryRoutes(
       .from("route_stops")
       .select("route_id,status,collection_method,collection_amount")
       .in("route_id", routeIds),
+    // Sin SQL 025 la tabla no existe: se ignora el error y no hay alertas.
+    supabase
+      .from("delivery_pickup_lines")
+      .select("route_id,expected_qty,received_qty")
+      .in("route_id", routeIds),
   ]);
+
+  const pickupIssues = new Map<string, number>();
+  for (const line of pickupRes.error ? [] : pickupRes.data || []) {
+    if (Number(line.expected_qty) === Number(line.received_qty)) continue;
+    pickupIssues.set(line.route_id, (pickupIssues.get(line.route_id) || 0) + 1);
+  }
 
   let stopRows = stopsFirst.data || [];
   if (
@@ -396,6 +459,7 @@ export async function fetchDeliveryRoutes(
     warehouse_name: route.warehouse_id ? whMap.get(route.warehouse_id) || null : null,
     stops_count: stopStats.get(route.id)?.total || 0,
     stops_done: stopStats.get(route.id)?.done || 0,
+    pickup_issues: pickupIssues.get(route.id) || 0,
     collections: collections.get(route.id) || {
       efectivo: 0,
       yape: 0,
@@ -835,6 +899,8 @@ export async function updateStopDelivery(
     collectionMethod?: CollectionMethod | null;
     collectionAmount?: number | null;
     bounceReason?: string | null;
+    /** Repartidor: exige ruta en curso con recojo y transporte hechos. */
+    enforceShift?: boolean;
   }
 ) {
   const { data: stopRow, error } = await supabase
@@ -844,6 +910,30 @@ export async function updateStopDelivery(
     .maybeSingle();
   if (error) throw error;
   if (!stopRow) throw new Error("Parada no encontrada");
+
+  if (input.enforceShift) {
+    let routeRes = await supabase
+      .from("delivery_routes")
+      .select("status,pickup_confirmed_at,vehicle_reported_at")
+      .eq("id", stopRow.route_id)
+      .maybeSingle();
+    if (
+      routeRes.error &&
+      /pickup_confirmed_at|vehicle_reported_at|schema cache|does not exist/i.test(
+        routeRes.error.message || ""
+      )
+    ) {
+      routeRes = (await supabase
+        .from("delivery_routes")
+        .select("status")
+        .eq("id", stopRow.route_id)
+        .maybeSingle()) as typeof routeRes;
+    }
+    if (routeRes.error) throw routeRes.error;
+    if (!routeRes.data) throw new Error("Ruta no encontrada");
+    const blocked = routeShiftBlockReason(routeRes.data as DeliveryRoute);
+    if (blocked) throw new Error(blocked);
+  }
 
   const payload: Record<string, unknown> = {
     status: input.status,
@@ -1055,6 +1145,97 @@ export async function fetchRouteStopsDetail(
     });
   }
   return withUrls;
+}
+
+function sumProducts(
+  stops: RouteStop[],
+  statuses: StopStatus[],
+  linesByOrder: Map<
+    string,
+    { product_name: string; presentation_label: string | null; quantity: number }[]
+  >
+): ProductTotal[] {
+  const totals = new Map<string, ProductTotal>();
+  for (const stop of stops) {
+    if (!statuses.includes(stop.status)) continue;
+    for (const line of linesByOrder.get(stop.order_id) || []) {
+      const key = `${line.product_name.trim().toLowerCase()}|${(line.presentation_label || "").trim().toLowerCase()}`;
+      const current = totals.get(key) || {
+        key,
+        name: line.product_name,
+        presentation: line.presentation_label,
+        quantity: 0,
+      };
+      current.quantity += line.quantity;
+      totals.set(key, current);
+    }
+  }
+  return [...totals.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
+}
+
+/**
+ * Detalle de la jornada de una ruta: recojo verificado, foto del vehículo
+ * y productos entregados / parciales / rebotados. Tolera que falte el SQL 025.
+ */
+export async function fetchRouteShiftDetail(
+  supabase: SupabaseClient,
+  route: Pick<DeliveryRoute, "id" | "vehicle_photo_path">,
+  stops: RouteStop[]
+): Promise<RouteShiftDetail> {
+  const orderIds = [...new Set(stops.map((s) => s.order_id))];
+
+  const [pickupRes, linesRes, photoRes] = await Promise.all([
+    supabase
+      .from("delivery_pickup_lines")
+      .select("id,route_id,product_name,presentation_label,expected_qty,received_qty,note")
+      .eq("route_id", route.id)
+      .order("product_name", { ascending: true }),
+    orderIds.length
+      ? supabase
+          .from("order_lines")
+          .select("order_id,product_name,presentation_label,quantity")
+          .in("order_id", orderIds)
+      : Promise.resolve({
+          data: [] as {
+            order_id: string;
+            product_name: string | null;
+            presentation_label: string | null;
+            quantity: number | null;
+          }[],
+          error: null,
+        }),
+    route.vehicle_photo_path
+      ? supabase.storage
+          .from("delivery-evidences")
+          .createSignedUrl(route.vehicle_photo_path, 60 * 20)
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+
+  if (linesRes.error) throw linesRes.error;
+
+  const linesByOrder = new Map<
+    string,
+    { product_name: string; presentation_label: string | null; quantity: number }[]
+  >();
+  for (const line of linesRes.data || []) {
+    const list = linesByOrder.get(line.order_id) || [];
+    list.push({
+      product_name: String(line.product_name || "Producto"),
+      presentation_label: line.presentation_label
+        ? String(line.presentation_label)
+        : null,
+      quantity: Number(line.quantity || 0),
+    });
+    linesByOrder.set(line.order_id, list);
+  }
+
+  return {
+    pickupLines: pickupRes.error ? [] : ((pickupRes.data || []) as PickupLine[]),
+    vehiclePhotoUrl: photoRes.data?.signedUrl || null,
+    delivered: sumProducts(stops, ["entregado"], linesByOrder),
+    partial: sumProducts(stops, ["parcial"], linesByOrder),
+    bounced: sumProducts(stops, ["fallido"], linesByOrder),
+  };
 }
 
 export type BouncedStopRow = RouteStop & {

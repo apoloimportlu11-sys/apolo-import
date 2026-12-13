@@ -22,12 +22,14 @@ import {
   COLLECTION_METHOD_LABELS,
   STOP_STATUS_LABELS,
   assignRouteDriver,
+  closeRoute,
   createDeliveryRoute,
   enrichRouteStopDestinations,
   fetchBouncedStops,
   fetchDeliveryRoutes,
   fetchDispatchBoardOrders,
   fetchDrivers,
+  fetchRouteShiftDetail,
   fetchRouteStopsDetail,
   markOrdersReadyForDispatch,
   startRoute,
@@ -35,9 +37,12 @@ import {
   type DeliveryRoute,
   type DispatchBoardOrder,
   type DriverOption,
+  type ProductTotal,
+  type RouteShiftDetail,
   type RouteStop,
 } from "@/lib/logistics/routes";
 import { ORDER_STATUS_LABELS } from "@/lib/logistics/orders";
+import { ReportTab } from "./ReportTab";
 import { isLogisticsSchemaMissing } from "@/lib/logistics/warehouses";
 
 function todayInput() {
@@ -93,7 +98,7 @@ function formatDateTime(value: string | null | undefined) {
   }
 }
 
-type BoardTab = "cola" | "rutas" | "rebotes";
+type BoardTab = "cola" | "rutas" | "rebotes" | "reporte";
 
 export default function LogisticaRepartoPage() {
   const supabase = useMemo(() => createBrowserSupabase(), []);
@@ -120,6 +125,9 @@ export default function LogisticaRepartoPage() {
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedStops, setExpandedStops] = useState<RouteStop[]>([]);
+  const [expandedShift, setExpandedShift] = useState<RouteShiftDetail | null>(
+    null
+  );
   const [expandedLoading, setExpandedLoading] = useState(false);
   const [bounces, setBounces] = useState<BouncedStopRow[]>([]);
 
@@ -333,17 +341,43 @@ export default function LogisticaRepartoPage() {
     }
   }
 
+  async function handleClose(route: DeliveryRoute) {
+    if (!canManage) return;
+    const ok = window.confirm(
+      `¿Cerrar la ruta ${route.code}? Ya no se podrán registrar más entregas.`
+    );
+    if (!ok) return;
+    setSaving(true);
+    try {
+      await closeRoute(supabase, { routeId: route.id, actorId: userId });
+      toast.success(`${route.code} cerrada`);
+      await load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "No se pudo cerrar la ruta");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function toggleExpand(route: DeliveryRoute) {
     if (expandedId === route.id) {
       setExpandedId(null);
       setExpandedStops([]);
+      setExpandedShift(null);
       return;
     }
     setExpandedId(route.id);
+    setExpandedShift(null);
     setExpandedLoading(true);
     try {
       const stops = await fetchRouteStopsDetail(supabase, route.id);
       setExpandedStops(stops);
+      try {
+        setExpandedShift(await fetchRouteShiftDetail(supabase, route, stops));
+      } catch {
+        // La jornada es complementaria: si falla, las paradas siguen visibles.
+        setExpandedShift(null);
+      }
     } catch (e: unknown) {
       toast.error(
         e instanceof Error ? e.message : "No se pudieron cargar las paradas"
@@ -440,7 +474,18 @@ export default function LogisticaRepartoPage() {
               onClick={() => setTab("rebotes")}
               label={`Rebotes (${bounces.length})`}
             />
+            {canManage ? (
+              <TabButton
+                active={tab === "reporte"}
+                onClick={() => setTab("reporte")}
+                label="Reporte"
+              />
+            ) : null}
           </div>
+
+          {tab === "reporte" && canManage ? (
+            <ReportTab supabase={supabase} drivers={drivers} />
+          ) : null}
 
           {tab === "cola" && canManage ? (
             <section className="space-y-4">
@@ -697,6 +742,14 @@ export default function LogisticaRepartoPage() {
                             {route.vehicle_plate
                               ? `Placa ${route.vehicle_plate}`
                               : "Sin placa"}
+                            {route.pickup_issues ? (
+                              <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-[var(--logistica-red)] px-2 py-0.5 text-[11px] font-semibold text-white">
+                                <AlertTriangle className="size-3" />
+                                {route.pickup_issues === 1
+                                  ? "1 diferencia en el recojo"
+                                  : `${route.pickup_issues} diferencias en el recojo`}
+                              </span>
+                            ) : null}
                           </p>
                           <p className="mt-0.5 text-xs tabular-nums text-[var(--logistica-muted)]">
                             Efectivo S/ {money(route.collections?.efectivo)}
@@ -750,6 +803,17 @@ export default function LogisticaRepartoPage() {
                               Iniciar
                             </button>
                           ) : null}
+                          {canManage && route.status === "en_curso" ? (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => void handleClose(route)}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--logistica-line)] px-2 py-1 text-xs font-semibold disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="size-3.5" />
+                              Cerrar ruta
+                            </button>
+                          ) : null}
                         </div>
                       </div>
                       {expandedId === route.id ? (
@@ -763,9 +827,14 @@ export default function LogisticaRepartoPage() {
                               Sin paradas.
                             </p>
                           ) : (
-                            expandedStops.map((stop) => (
-                              <StopPodCard key={stop.id} stop={stop} />
-                            ))
+                            <>
+                              {expandedShift ? (
+                                <ShiftCard route={route} shift={expandedShift} />
+                              ) : null}
+                              {expandedStops.map((stop) => (
+                                <StopPodCard key={stop.id} stop={stop} />
+                              ))}
+                            </>
                           )}
                         </div>
                       ) : null}
@@ -843,6 +912,169 @@ export default function LogisticaRepartoPage() {
   );
 }
 
+function ProductSummary({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: ProductTotal[];
+}) {
+  return (
+    <div className="min-w-0">
+      <p className="font-semibold text-[var(--logistica-ink)]">{title}</p>
+      {rows.length === 0 ? (
+        <p className="text-[var(--logistica-muted)]">Ninguno</p>
+      ) : (
+        <ul className="mt-0.5 space-y-0.5">
+          {rows.map((row) => (
+            <li key={row.key} className="text-[var(--logistica-ink)]">
+              <span className="tabular-nums font-semibold">{row.quantity}</span>{" "}
+              × {row.name}
+              {row.presentation ? (
+                <span className="text-[var(--logistica-muted)]">
+                  {" "}
+                  · {row.presentation}
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ShiftCard({
+  route,
+  shift,
+}: {
+  route: DeliveryRoute;
+  shift: RouteShiftDetail;
+}) {
+  const hasPickup = shift.pickupLines.length > 0;
+  return (
+    <div className="space-y-3 rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] px-3 py-3 text-xs">
+      <p className="text-sm font-semibold text-[var(--logistica-ink)]">
+        Jornada del repartidor
+      </p>
+
+      <div className="grid gap-3 md:grid-cols-[1fr_auto]">
+        <div className="min-w-0">
+          <p className="font-semibold text-[var(--logistica-ink)]">
+            Recojo en agencia
+            <span className="ml-2 font-medium text-[var(--logistica-muted)]">
+              {route.pickup_confirmed_at
+                ? `confirmado ${formatDateTime(route.pickup_confirmed_at)}`
+                : "pendiente"}
+            </span>
+          </p>
+          {hasPickup ? (
+            <table className="mt-1.5 w-full text-left">
+              <thead className="text-[var(--logistica-muted)]">
+                <tr>
+                  <th className="py-1 pr-2 font-medium">Producto</th>
+                  <th className="py-1 pr-2 text-right font-medium">Esperado</th>
+                  <th className="py-1 pr-2 text-right font-medium">Recibido</th>
+                  <th className="py-1 font-medium">Nota</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shift.pickupLines.map((line) => {
+                  const diff = line.received_qty - line.expected_qty;
+                  return (
+                    <tr
+                      key={line.id}
+                      className="border-t border-[var(--logistica-line)] align-top"
+                    >
+                      <td className="py-1 pr-2 text-[var(--logistica-ink)]">
+                        {line.product_name}
+                        {line.presentation_label ? (
+                          <span className="text-[var(--logistica-muted)]">
+                            {" "}
+                            · {line.presentation_label}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="py-1 pr-2 text-right tabular-nums">
+                        {line.expected_qty}
+                      </td>
+                      <td
+                        className={`py-1 pr-2 text-right tabular-nums ${
+                          diff !== 0
+                            ? "font-semibold text-[var(--logistica-red)]"
+                            : ""
+                        }`}
+                      >
+                        {line.received_qty}
+                        {diff !== 0 ? (
+                          <span className="block whitespace-nowrap">
+                            {diff < 0
+                              ? `faltan ${Math.abs(diff)}`
+                              : `sobran ${diff}`}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="py-1 text-[var(--logistica-ink)]">
+                        {line.note || "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
+            <p className="mt-1 text-[var(--logistica-muted)]">
+              Sin líneas de recojo registradas.
+            </p>
+          )}
+          {route.pickup_notes ? (
+            <p className="mt-1.5 text-[var(--logistica-ink)]">
+              Observación: {route.pickup_notes}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="md:w-40">
+          <p className="font-semibold text-[var(--logistica-ink)]">
+            Transporte
+            <span className="ml-2 font-medium text-[var(--logistica-muted)]">
+              {route.vehicle_plate || "sin placa"}
+            </span>
+          </p>
+          {shift.vehiclePhotoUrl ? (
+            <a
+              href={shift.vehiclePhotoUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1.5 block"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={shift.vehiclePhotoUrl}
+                alt={`Vehículo ${route.vehicle_plate || ""}`.trim()}
+                className="h-24 w-full rounded object-cover md:w-40"
+              />
+            </a>
+          ) : (
+            <p className="mt-1 text-[var(--logistica-muted)]">Sin foto.</p>
+          )}
+          {route.vehicle_reported_at ? (
+            <p className="mt-1 text-[var(--logistica-muted)]">
+              Registrado {formatDateTime(route.vehicle_reported_at)}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="grid gap-3 border-t border-[var(--logistica-line)] pt-3 sm:grid-cols-3">
+        <ProductSummary title="Entregados" rows={shift.delivered} />
+        <ProductSummary title="Parciales" rows={shift.partial} />
+        <ProductSummary title="Rebotados" rows={shift.bounced} />
+      </div>
+    </div>
+  );
+}
+
 function StopPodCard({ stop }: { stop: RouteStop }) {
   const statusLabel =
     STOP_STATUS_LABELS[stop.status as keyof typeof STOP_STATUS_LABELS] ||
@@ -872,6 +1104,12 @@ function StopPodCard({ stop }: { stop: RouteStop }) {
             ? ` · a ${Math.round(Number(stop.arrival_meters))} m`
             : ""}
           {stop.stock_applied_at ? " · stock descontado" : null}
+        </p>
+      ) : null}
+      {(stop.status === "entregado" || stop.status === "parcial") && !stop.stock_applied_at ? (
+        <p className="mt-1 flex items-center gap-1 font-semibold text-[var(--logistica-red)]">
+          <AlertTriangle className="size-3.5" />
+          Stock sin descontar: revisa el inventario del almacén de este pedido.
         </p>
       ) : null}
       {stop.received_by_name ? (

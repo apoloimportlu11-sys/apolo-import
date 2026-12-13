@@ -32,7 +32,7 @@ export type CloseDeliveryResult = {
   stopId: string;
   status: string;
   arrivalMeters: number | null;
-  stock: { applied: boolean; skippedReason: string | null; lines: number };
+  stock: { applied: boolean; skippedReason: string | null; lines: number; warning?: string };
 };
 
 type RouteForClose = {
@@ -304,10 +304,24 @@ export async function closeDeliveryStop(
 
   if (input.status === "entregado" || input.status === "parcial") {
     // Service role: el repartidor no puede escribir warehouse_stock por RLS.
-    stock = await applyDeliveryStockForStop(adminClient, {
-      stopId: input.stopId,
-      actorId: input.actorId,
-    });
+    try {
+      stock = await applyDeliveryStockForStop(adminClient, {
+        stopId: input.stopId,
+        actorId: input.actorId,
+      });
+    } catch (error) {
+      // La entrega ya está guardada: no se le muestra un error al repartidor.
+      // Queda sin stock_applied_at para que logística lo regularice.
+      const warning = error instanceof Error ? error.message : "No se pudo descontar el stock";
+      stock = { applied: false, skippedReason: "stock_pendiente", lines: 0, warning };
+      await adminClient.from("audit_events").insert({
+        actor_id: input.actorId || null,
+        action: "delivery_stock_pendiente",
+        entity_type: "route_stop",
+        entity_id: input.stopId,
+        payload: { message: warning },
+      });
+    }
   }
 
   return {

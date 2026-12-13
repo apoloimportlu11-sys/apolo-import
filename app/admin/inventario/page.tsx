@@ -38,6 +38,7 @@ const REASON_LABEL: Record<string, string> = {
   transferencia_entrada: "Transferencia de entrada",
   transferencia_salida: "Transferencia de salida",
   picking_salida: "Salida por picking",
+  delivery_salida: "Salida por entrega",
 };
 
 const REASON_TONE: Record<string, string> = {
@@ -47,6 +48,7 @@ const REASON_TONE: Record<string, string> = {
   baja_presentacion: "bg-orange-600/10 text-orange-800 [html.admin-tone-dark_&]:text-orange-300",
   transferencia_salida: "bg-orange-600/10 text-orange-800 [html.admin-tone-dark_&]:text-orange-300",
   picking_salida: "bg-orange-600/10 text-orange-800 [html.admin-tone-dark_&]:text-orange-300",
+  delivery_salida: "bg-orange-600/10 text-orange-800 [html.admin-tone-dark_&]:text-orange-300",
   conteo: "bg-[var(--admin-subtle)] text-[var(--admin-ink)]",
   merma: "bg-[var(--admin-accent-soft)] text-[var(--admin-accent)]",
 };
