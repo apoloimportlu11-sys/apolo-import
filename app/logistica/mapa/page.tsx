@@ -396,7 +396,7 @@ function LogisticaMapaContent() {
     [canWrite, assignCustomerId, applyDraft]
   );
 
-  const useMyLocation = async () => {
+  const locateMe = async () => {
     setLocating(true);
     setSaveError(null);
     try {
@@ -990,7 +990,7 @@ function LogisticaMapaContent() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void useMyLocation()}
+                    onClick={() => void locateMe()}
                     disabled={!assignCustomerId || locating}
                     className="inline-flex items-center gap-1.5 rounded-md border border-[var(--logistica-line)] px-2.5 py-2 text-xs font-semibold disabled:opacity-50"
                   >

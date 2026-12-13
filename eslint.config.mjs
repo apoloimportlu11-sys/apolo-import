@@ -17,6 +17,9 @@ const eslintConfig = [
       "playwright-report/**",
       "test-results/**",
       "eslint-report.json",
+      // Apps Vite/Capacitor independientes (con su propio build y salida compilada en Git).
+      "mobile/**",
+      "mobile-reparto/**",
     ],
   },
   {
