@@ -5,6 +5,8 @@ import { Icon } from '../../components/ui/Icon.tsx'
 import { PhotoField } from '../../components/ui/PhotoField.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { useFormDraft } from '../../hooks/useFormDraft.ts'
+import { usePresence } from '../../hooks/usePresence.ts'
+import { PresenceCard } from '../../components/ui/PresenceCard.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { saveCustomerCard, uploadCustomerPhoto } from '../../services/establishment.ts'
 import { getSupabase } from '../../services/supabase.ts'
@@ -14,6 +16,13 @@ export function CustomerProfilePage() {
   const { profile } = useAuth()
   const { findCustomer, refresh } = usePortfolio()
   const customer = findCustomer(customerId)
+  // Guardar la ficha cuenta como visita: debes estar a ≤ 25 m del local.
+  const presence = usePresence(customer ?? null)
+  const refreshGps = presence.refresh
+  useEffect(() => {
+    if (customer?.id) void refreshGps()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer?.id])
   const [name, setName] = useState('')
   const [contact, setContact] = useState('')
   const [phone, setPhone] = useState('')
@@ -102,6 +111,12 @@ export function CustomerProfilePage() {
     }
     setSaving(true)
     setError(null)
+    const check = await presence.verifyNow()
+    if (!check.ok) {
+      setError(check.message || 'Debes estar en el local para guardar la ficha y marcar la visita.')
+      setSaving(false)
+      return
+    }
     try {
       const photoUrl = file ? await uploadCustomerPhoto(supabase, customer.id, file) : customer.photoUrl
       await saveCustomerCard(supabase, {
@@ -115,6 +130,8 @@ export function CustomerProfilePage() {
         city,
         photoUrl,
         notes,
+        position: check.fix,
+        presenceOverride: check.unverifiable,
       })
       await draft.clear()
       setSaved(true)
@@ -215,10 +232,23 @@ export function CustomerProfilePage() {
           </label>
           <textarea id="local-notes" className="ap-textarea" value={notes} onChange={(event) => setNotes(event.target.value)} />
         </div>
+        <PresenceCard
+          hasLocal
+          hasPosition={presence.hasPosition}
+          gpsLabel={presence.gpsLabel}
+          ok={presence.ok}
+          unverifiable={presence.unverifiable}
+          distanceMeters={presence.distanceMeters}
+          accuracy={presence.accuracy}
+          message={presence.message}
+          refreshing={presence.refreshing}
+          onRefresh={() => void presence.refresh()}
+          action="visita"
+        />
         {customer.documentId ? <p className="ap-sub">Documento {customer.documentId}</p> : null}
         {error ? <p className="ap-error is-visible">{error}</p> : null}
         {saved ? <p className="ap-sub">Ficha guardada. La parada de hoy quedó como visitada.</p> : null}
-        <button className="ap-btn ap-btn-primary ap-btn-block" type="submit" disabled={saving}>
+        <button className="ap-btn ap-btn-primary ap-btn-block" type="submit" disabled={saving || !presence.ok}>
           {saving ? 'Guardando…' : 'Guardar ficha y foto'}
         </button>
         <Link className="ap-btn ap-btn-secondary ap-btn-block" to={`/pedidos/nuevo?cliente=${customer.id}`}>

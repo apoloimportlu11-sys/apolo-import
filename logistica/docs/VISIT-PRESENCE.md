@@ -1,13 +1,13 @@
 # Presencia GPS en visitas
 
-Contrato web + móvil. Umbral: **100 m** (`PRESENCE_RADIUS_METERS`).
+Contrato web + móvil. Umbral: **25 m** (`PRESENCE_RADIUS_METERS`).
 
 ## Estados
 
 | Código | Label | Regla |
 |---|---|---|
-| `en_radio` | En radio | Check-in y local con GPS; distancia ≤ 100 m |
-| `fuera_de_radio` | Fuera de radio | Ambos GPS; distancia > 100 m |
+| `en_radio` | En radio | Check-in y local con GPS; distancia ≤ 25 m |
+| `fuera_de_radio` | Fuera de radio | Ambos GPS; distancia > 25 m |
 | `sin_verificacion` | Sin verificación | Sin GPS, o vendedor marcó «Registrar sin verificación» (`presence_override` / tag `[sin_verificacion]` en notes) |
 
 ## Validación humana (aparte)

@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { AppShell } from '../components/layout/AppShell.tsx'
 import { RequireAuth } from '../components/layout/RequireAuth.tsx'
 import { LoginPage } from '../features/auth/LoginPage.tsx'
@@ -13,7 +13,6 @@ import { OrdersPage } from '../features/orders/OrdersPage.tsx'
 import { ProfilePage } from '../features/profile/ProfilePage.tsx'
 import { VisitFormPage } from '../features/visits/VisitFormPage.tsx'
 import { VisitsPage } from '../features/visits/VisitsPage.tsx'
-import { TrailPage } from '../features/trail/TrailPage.tsx'
 import { DeliveryPage } from '../features/delivery/DeliveryPage.tsx'
 
 export const router = createBrowserRouter([
@@ -37,7 +36,7 @@ export const router = createBrowserRouter([
           { path: 'pedidos/nuevo', element: <OrderFormPage /> },
           { path: 'historial', element: <VisitsPage /> },
           { path: 'reparto', element: <DeliveryPage /> },
-          { path: 'recorrido', element: <TrailPage /> },
+          { path: 'recorrido', element: <Navigate to="/mapa" replace /> },
           { path: 'perfil', element: <ProfilePage /> },
         ],
       },

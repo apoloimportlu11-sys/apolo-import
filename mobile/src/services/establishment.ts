@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { haversineMeters } from './geo.ts'
 
 export async function fileToJpeg(file: File) {
   const bitmap = await createImageBitmap(file)
@@ -57,6 +58,47 @@ export async function uploadCustomerPhoto(
   return `${data.publicUrl}?v=${Date.now()}`
 }
 
+/**
+ * ¿Ya existe un local registrado a ≤ `radiusMeters` de este punto?
+ * Evita duplicados. Si la consulta falla (permisos/red) no bloquea: devuelve null.
+ */
+export async function findNearbyEstablishment(
+  supabase: SupabaseClient,
+  lat: number,
+  lng: number,
+  radiusMeters: number,
+  excludeCustomerId?: string | null,
+): Promise<{ customerId: string; name: string; distanceMeters: number } | null> {
+  const dLat = (radiusMeters * 1.6) / 111320
+  const dLng = dLat / Math.max(0.2, Math.cos((lat * Math.PI) / 180))
+  const { data, error } = await supabase
+    .from('customer_locations')
+    .select('customer_id,lat,lng')
+    .gte('lat', lat - dLat)
+    .lte('lat', lat + dLat)
+    .gte('lng', lng - dLng)
+    .lte('lng', lng + dLng)
+    .limit(50)
+  if (error || !data) return null
+
+  let best: { customerId: string; distanceMeters: number } | null = null
+  for (const row of data as Array<{ customer_id: string; lat: number | null; lng: number | null }>) {
+    if (row.lat == null || row.lng == null) continue
+    if (excludeCustomerId && String(row.customer_id) === excludeCustomerId) continue
+    const meters = haversineMeters({ lat, lng }, { lat: Number(row.lat), lng: Number(row.lng) })
+    if (!Number.isFinite(meters) || meters > radiusMeters) continue
+    if (!best || meters < best.distanceMeters) {
+      best = { customerId: String(row.customer_id), distanceMeters: Math.round(meters) }
+    }
+  }
+  if (!best) return null
+  const { data: customer } = await supabase
+    .from('customers')
+    .select('name')
+    .eq('id', best.customerId)
+    .maybeSingle()
+  return { ...best, name: (customer as { name?: string } | null)?.name || 'otro establecimiento' }
+}
 function isValidCoord(lat: number, lng: number) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false
@@ -245,6 +287,9 @@ export async function saveCustomerCard(
     city: string
     photoUrl: string
     notes: string
+    /** Ubicación ya verificada (≤ 25 m) para el check-in de la visita. */
+    position?: { lat: number; lng: number } | null
+    presenceOverride?: boolean
   },
 ) {
   const { error } = await supabase
@@ -272,7 +317,9 @@ export async function saveCustomerCard(
     customerId: input.customerId,
     outcome: 'realizada',
     notes: input.notes.trim() || 'Ficha y foto del establecimiento actualizadas.',
-    markVisited: true,
+    markVisited: !input.presenceOverride,
+    position: input.position ?? null,
+    presenceOverride: input.presenceOverride,
   })
 }
 
@@ -284,6 +331,8 @@ export async function recordVisit(
     outcome: string
     notes: string
     markVisited: boolean
+    position?: { lat: number; lng: number } | null
+    presenceOverride?: boolean
   },
 ) {
   const { createFieldVisit } = await import('./visits.ts')

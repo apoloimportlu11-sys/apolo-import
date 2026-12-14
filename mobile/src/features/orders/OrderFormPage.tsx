@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../../components/ui/Icon.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { useFormDraft } from '../../hooks/useFormDraft.ts'
+import { usePresence } from '../../hooks/usePresence.ts'
+import { PresenceCard } from '../../components/ui/PresenceCard.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import {
   createSellerOrder,
@@ -74,6 +76,16 @@ export function OrderFormPage() {
 
   const product = useMemo(() => catalog.find((item) => item.id === productId), [catalog, productId])
   const customer = findCustomer(customerId)
+
+  // Presencia: el vendedor debe estar a ≤ 25 m del local para registrar el pedido.
+  const presence = usePresence(customer ?? null)
+  const presenceBlocked = Boolean(customer) && !presence.ok
+  const refreshGps = presence.refresh
+  const customerKey = customer?.id ?? ''
+  useEffect(() => {
+    if (customerKey) void refreshGps()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerKey])
   const needsPresentation = Boolean(product?.presentations.length)
   const cartUnits = cart.reduce((sum, line) => sum + line.quantity, 0)
 
@@ -127,6 +139,13 @@ export function OrderFormPage() {
     }
     setSaving(true)
     setError(null)
+    // Lectura fresca del GPS justo antes de guardar: debes estar a ≤ 25 m del local.
+    const check = await presence.verifyNow()
+    if (!check.ok) {
+      setError(check.message || 'Debes estar en el local para registrar el pedido.')
+      setSaving(false)
+      return
+    }
     try {
       const created = await createSellerOrder(supabase, {
         sellerId: profile.id,
@@ -213,6 +232,21 @@ export function OrderFormPage() {
             </p>
           ) : null}
         </div>
+
+        <PresenceCard
+          hasLocal={Boolean(customer)}
+          hasPosition={presence.hasPosition}
+          gpsLabel={presence.gpsLabel}
+          ok={presence.ok}
+          unverifiable={presence.unverifiable}
+          distanceMeters={presence.distanceMeters}
+          accuracy={presence.accuracy}
+          message={presence.message}
+          refreshing={presence.refreshing}
+          onRefresh={() => void presence.refresh()}
+          action="pedido"
+          flagsReview={false}
+        />
 
         <div className="ap-field">
           <label className="ap-label" htmlFor="order-catalog-q">
@@ -345,7 +379,7 @@ export function OrderFormPage() {
         <button
           className="ap-btn ap-btn-primary ap-btn-block"
           type="submit"
-          disabled={saving || !customerId || cart.length === 0 || customers.length === 0}
+          disabled={saving || !customerId || cart.length === 0 || customers.length === 0 || presenceBlocked}
         >
           {saving ? 'Enviando a logística…' : `Registrar pedido (${cartUnits} und.)`}
         </button>

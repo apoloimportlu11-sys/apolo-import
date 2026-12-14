@@ -27,6 +27,8 @@ export type PendingVisitJob = {
   markVisited: boolean
   closes: boolean
   presenceOverride?: boolean
+  /** Ubicación verificada al registrar (no la del momento de sincronizar). */
+  checkin?: { lat: number; lng: number } | null
   evidences: PendingVisitEvidence[]
   /** Si ya existe visita online, solo sube evidencias (no duplica). */
   existingVisitId?: string
@@ -151,6 +153,8 @@ export async function flushPendingVisits(supabase: SupabaseClient): Promise<{
             notes: job.notes,
             markVisited: job.markVisited,
             presenceOverride: Boolean(job.presenceOverride),
+            position: job.checkin ?? null,
+            visitedAt: job.createdAt,
           })
           visitId = created.id
           if (job.closes) {

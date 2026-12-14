@@ -11,12 +11,15 @@ import {
 export type GpsFix = { lat: number; lng: number; accuracy: number }
 export type GpsStatus = 'searching' | 'on' | 'denied' | 'off'
 
+/** 	argetAccuracy: espera (hasta 	imeoutMs) a que el GPS baje de ese error en metros. */
+export type RefreshOptions = { targetAccuracy?: number; timeoutMs?: number }
+
 type GpsValue = {
   status: GpsStatus
   position: GpsFix | null
   label: string
   /** Pide una lectura nueva y precisa del GPS ahora mismo. */
-  refreshNow: () => Promise<GpsFix | null>
+  refreshNow: (options?: RefreshOptions) => Promise<GpsFix | null>
 }
 
 const GpsContext = createContext<GpsValue>({
@@ -58,33 +61,68 @@ export function GpsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const refreshNow = useCallback(
-    () =>
+    (options?: RefreshOptions) =>
       new Promise<GpsFix | null>((resolve) => {
         if (!navigator.geolocation) {
           resolve(null)
           return
         }
-        navigator.geolocation.getCurrentPosition(
+        const target = options?.targetAccuracy ?? 0
+        const toFix = (pos: GeolocationPosition): GpsFix => ({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+        })
+        const accept = (fix: GpsFix) => {
+          setPosition(fix)
+          setStatus('on')
+        }
+
+        if (target <= 0) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const fix = toFix(pos)
+              accept(fix)
+              resolve(fix)
+            },
+            (err) => {
+              if (err.code === 1) setStatus('denied')
+              resolve(null)
+            },
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+          )
+          return
+        }
+
+        // Con precisión objetivo: sigue escuchando y se queda con la mejor lectura.
+        let best: GpsFix | null = null
+        let done = false
+        const finish = () => {
+          if (done) return
+          done = true
+          navigator.geolocation.clearWatch(watchId)
+          window.clearTimeout(timer)
+          resolve(best)
+        }
+        const watchId = navigator.geolocation.watchPosition(
           (pos) => {
-            const fix = {
-              lat: pos.coords.latitude,
-              lng: pos.coords.longitude,
-              accuracy: pos.coords.accuracy,
+            const fix = toFix(pos)
+            if (!best || fix.accuracy < best.accuracy) {
+              best = fix
+              accept(fix)
             }
-            setPosition(fix)
-            setStatus('on')
-            resolve(fix)
+            if (fix.accuracy <= target) finish()
           },
           (err) => {
             if (err.code === 1) setStatus('denied')
-            resolve(null)
+            finish()
           },
           { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
         )
+        const timer = window.setTimeout(finish, options?.timeoutMs ?? 12000)
       }),
     [],
   )
-
   const value = useMemo<GpsValue>(
     () => ({ status, position, label: labelFor(status), refreshNow }),
     [status, position, refreshNow],

@@ -6,12 +6,13 @@ import { useAuth } from '../../hooks/useAuth.tsx'
 import { useFormDraft } from '../../hooks/useFormDraft.ts'
 import { useGps } from '../../hooks/useGps.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
-import { createFieldEstablishment } from '../../services/establishment.ts'
+import { createFieldEstablishment, findNearbyEstablishment } from '../../services/establishment.ts'
+import { PRESENCE_RADIUS_METERS, haversineMeters } from '../../services/geo.ts'
 import { reverseGeocode } from '../../services/reverseGeocode.ts'
 import { getSupabase } from '../../services/supabase.ts'
 
-/** Precisión (m) a partir de la cual se avisa que el punto puede ser poco exacto. */
-const WEAK_ACCURACY_METERS = 50
+/** El GPS debe tener ±25 m o mejor para fijar el local (mismo radio que visitas y pedidos). */
+const WEAK_ACCURACY_METERS = PRESENCE_RADIUS_METERS
 
 type GeoState = 'idle' | 'locating' | 'resolving' | 'ready' | 'nogps'
 type GeoSource = 'gps' | 'manual'
@@ -129,7 +130,7 @@ export function NewCustomerPage() {
       const request = ++locateRequest.current
       setGeoNote(null)
       setGeoState('locating')
-      const fix = (await gps.refreshNow()) ?? gps.position
+      const fix = (await gps.refreshNow({ targetAccuracy: PRESENCE_RADIUS_METERS })) ?? gps.position
       if (request !== locateRequest.current) return
       if (!fix) {
         setGeoState('nogps')
@@ -192,6 +193,35 @@ export function NewCustomerPage() {
     setSaving(true)
     setError(null)
     try {
+      // Verificación fresca: debes estar en el punto (≤ 25 m) con un GPS preciso.
+      const fix = (await gps.refreshNow({ targetAccuracy: PRESENCE_RADIUS_METERS })) ?? gps.position
+      if (!fix) {
+        setError('Sin señal de GPS. Activa la ubicación del teléfono y vuelve a intentar.')
+        return
+      }
+      if (fix.accuracy > PRESENCE_RADIUS_METERS) {
+        setAccuracy(fix.accuracy)
+        setError(
+          `Tu GPS tiene ±${Math.round(fix.accuracy)} m y se exige ±${PRESENCE_RADIUS_METERS} m o menos. Sal a cielo abierto, espera unos segundos y vuelve a tocar «Registrar».`,
+        )
+        return
+      }
+      const away = haversineMeters(fix, { lat: latN, lng: lngN })
+      if (Number.isFinite(away) && away > PRESENCE_RADIUS_METERS) {
+        setError(
+          `La ubicación fijada está a ~${Math.round(away)} m de donde estás. Debes estar en el local (máx. ${PRESENCE_RADIUS_METERS} m): toca «Actualizar ubicación y dirección».`,
+        )
+        return
+      }
+      if (!createdId) {
+        const near = await findNearbyEstablishment(supabase, latN, lngN, PRESENCE_RADIUS_METERS)
+        if (near) {
+          setError(
+            `Ya existe «${near.name}» a ${near.distanceMeters} m de este punto (máx. ${PRESENCE_RADIUS_METERS} m entre locales). Revisa tu cartera o la lista de clientes antes de duplicarlo.`,
+          )
+          return
+        }
+      }
       const created = await createFieldEstablishment(supabase, {
         name,
         contact,
@@ -204,7 +234,7 @@ export function NewCustomerPage() {
         lng: lngN,
         facadePhoto: facadeFile,
         referencePhoto: referenceFile,
-        accuracyM: accuracy,
+        accuracyM: fix.accuracy,
         geoSource,
         geoDisplayName: geoDisplayName || null,
         existingCustomerId: createdId,
@@ -307,7 +337,7 @@ export function NewCustomerPage() {
           {weak ? (
             <p className="ap-error is-visible" style={{ marginTop: 8 }}>
               La precisión es baja (±{Math.round(accuracy ?? 0)} m). Sal a cielo abierto, espera unos
-              segundos y toca «Actualizar ubicación».
+              segundos y toca «Actualizar ubicación». Se exige ±{PRESENCE_RADIUS_METERS} m o menos para registrar.
             </p>
           ) : null}
           {geoNote ? (

@@ -3,7 +3,8 @@
  * Sin bloqueo móvil ni botón "sin verificación" todavía — solo derivación + badges web.
  */
 
-export const PRESENCE_RADIUS_METERS = 100;
+/** El vendedor debe estar a ≤ 25 m del local para registrar visitas y pedidos (app móvil). */
+export const PRESENCE_RADIUS_METERS = 25;
 
 export type VisitPresenceStatus =
   | "en_radio"

@@ -65,15 +65,19 @@ export async function createFieldVisit(
     markVisited: boolean
     /** Excepción: registró lejos del local. Requiere SQL 020; si no, va en notes. */
     presenceOverride?: boolean
+    /** Ubicación ya verificada (≤ 25 m del local). Si no se da, se lee el GPS ahora. */
+    position?: { lat: number; lng: number } | null
+    /** Momento real del registro (útil si estaba en cola sin conexión). */
+    visitedAt?: string
   },
 ) {
-  const position = await currentPosition()
+  const position = input.position ?? (await currentPosition())
   const baseRow = {
     customer_id: input.customerId,
     seller_user_id: input.sellerId,
     outcome: input.outcome,
     notes: input.notes || null,
-    visited_at: new Date().toISOString(),
+    visited_at: input.visitedAt || new Date().toISOString(),
     checkin_lat: position?.lat ?? null,
     checkin_lng: position?.lng ?? null,
     validation_status: 'pendiente',

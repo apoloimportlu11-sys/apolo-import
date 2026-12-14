@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth.tsx'
-import { useGps } from '../../hooks/useGps.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
-import { useTracking } from '../../hooks/useTracking.tsx'
 import { initials } from '../../components/ui/initials.ts'
 import { Icon } from '../../components/ui/Icon.tsx'
 import { BreakCard } from '../../components/break/BreakCard.tsx'
@@ -36,8 +34,6 @@ const STOP_LABEL: Record<string, string> = {
 export function DashboardPage() {
   const { profile } = useAuth()
   const { customers } = usePortfolio()
-  const gps = useGps()
-  const tracking = useTracking()
   const first = profile?.name?.trim().split(/\s+/)[0] || 'Vendedor'
   const count = customers.length
   const [coverageLabel, setCoverageLabel] = useState<string | null>(null)
@@ -96,46 +92,6 @@ export function DashboardPage() {
       </header>
 
       <BreakCard />
-
-      <div className="ap-card ap-pad" style={{ marginBottom: 12 }}>
-        <div className="ap-head-row" style={{ alignItems: 'center' }}>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <p className="ap-eyebrow">Seguimiento en jornada</p>
-            <p className="ap-list-title" style={{ marginTop: 2 }}>
-              Compartir ubicación
-            </p>
-            <p className="ap-list-sub">
-              {tracking.paused
-                ? 'En pausa durante tu receso. Se reanuda al terminarlo.'
-                : tracking.enabled
-                  ? tracking.background
-                    ? `Activo también con la pantalla bloqueada · ${tracking.sentCount} punto${tracking.sentCount === 1 ? '' : 's'} enviados`
-                    : gps.status === 'on'
-                      ? `Activo mientras la app esté abierta · ${tracking.sentCount} enviados`
-                      : `Activo · ${gps.label}`
-                  : 'Apagado. Logística no ve tu recorrido hasta que lo actives.'}
-              {tracking.enabled && tracking.pendingCount > 0
-                ? `  · ${tracking.pendingCount} por subir`
-                : ''}
-            </p>
-            {tracking.lastError ? (
-              <p className="ap-error is-visible" style={{ marginTop: 6 }}>
-                {tracking.lastError}
-              </p>
-            ) : null}
-            <Link className="ap-linkbtn" to="/recorrido" style={{ marginTop: 6, display: 'inline-flex' }}>
-              Ver mi recorrido de hoy <Icon name="chevronRight" className="od-icon i-14" />
-            </Link>
-          </div>
-          <button
-            type="button"
-            className={`ap-btn ${tracking.enabled ? 'ap-btn-primary' : 'ap-btn-secondary'} ap-btn-sm`}
-            onClick={() => tracking.setEnabled(!tracking.enabled)}
-          >
-            {tracking.enabled ? 'Detener' : 'Activar'}
-          </button>
-        </div>
-      </div>
 
       <div className="ap-hero">
         <div className="ap-hero-copy">

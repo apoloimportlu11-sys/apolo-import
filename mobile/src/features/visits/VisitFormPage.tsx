@@ -1,18 +1,15 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { PhotoField, PhotoGalleryField } from '../../components/ui/PhotoField.tsx'
 import { useFormDraft } from '../../hooks/useFormDraft.ts'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState } from '../../components/feedback/Status.tsx'
 import { Icon } from '../../components/ui/Icon.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
-import { useGps } from '../../hooks/useGps.tsx'
+import { usePresence } from '../../hooks/usePresence.ts'
+import { PresenceCard } from '../../components/ui/PresenceCard.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { visitOutcomeCode } from '../../services/establishment.ts'
-import {
-  PRESENCE_RADIUS_METERS,
-  distanceToLocalMeters,
-  withSinVerificacionNote,
-} from '../../services/geo.ts'
+import { withSinVerificacionNote } from '../../services/geo.ts'
 import {
   enqueuePendingVisit,
   fileToPendingEvidence,
@@ -40,7 +37,6 @@ export function VisitFormPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const { profile } = useAuth()
-  const gps = useGps()
   const { findCustomer, customers } = usePortfolio()
   const preselectedId = params.get('cliente') || ''
   const locked = Boolean(preselectedId)
@@ -51,7 +47,6 @@ export function VisitFormPage() {
   const [note, setNote] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [selfie, setSelfie] = useState<File | null>(null)
-  const [forceUnverified, setForceUnverified] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
@@ -59,10 +54,10 @@ export function VisitFormPage() {
   // Borrador: no se pierde si Android recarga la app (cámara, cambio de app, cierre).
   const draftSnapshot = useMemo(
     () => ({
-      fields: { customerId, outcome, note, forceUnverified },
+      fields: { customerId, outcome, note },
       files: { selfie, photos: files },
     }),
-    [customerId, outcome, note, forceUnverified, selfie, files],
+    [customerId, outcome, note, selfie, files],
   )
   const draft = useFormDraft({
     draftKey: profile ? `visita:${profile.id}:${preselectedId || 'libre'}` : null,
@@ -73,7 +68,6 @@ export function VisitFormPage() {
       if (!locked && typeof f.customerId === 'string') setCustomerId(f.customerId)
       if (typeof f.outcome === 'string') setOutcome(f.outcome)
       if (typeof f.note === 'string') setNote(f.note)
-      setForceUnverified(f.forceUnverified === true)
       const savedSelfie = saved.files?.selfie
       const savedPhotos = saved.files?.photos
       setSelfie(savedSelfie instanceof File ? savedSelfie : null)
@@ -86,16 +80,16 @@ export function VisitFormPage() {
     [customerId, findCustomer, locked, preselected],
   )
 
-  const distanceMeters = useMemo(
-    () => distanceToLocalMeters(gps.position, customer ?? null),
-    [gps.position, customer],
-  )
-
-  const inRadius =
-    distanceMeters != null && distanceMeters <= PRESENCE_RADIUS_METERS
-  const canVerifyPresence = Boolean(customer?.lat != null && customer?.lng != null && gps.position)
-  const needsOverride = !inRadius
-  const presenceBlocked = needsOverride && !forceUnverified
+  // Presencia: el vendedor debe estar a ≤ 25 m del local para registrar la visita.
+  const presence = usePresence(customer ?? null)
+  const hasLocalGps = customer?.lat != null && customer?.lng != null
+  const presenceBlocked = Boolean(customer) && !presence.ok
+  const refreshGps = presence.refresh
+  const customerKey = customer?.id ?? ''
+  useEffect(() => {
+    if (customerKey) void refreshGps()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerKey])
 
   if (customers.length === 0) {
     return (
@@ -138,17 +132,6 @@ export function VisitFormPage() {
     const chosen = findCustomer(targetId)
     const code = visitOutcomeCode(outcome)
     const closes = code === 'realizada' || code === 'interes' || code === 'pedido'
-    const override = needsOverride && forceUnverified
-
-    if (presenceBlocked) {
-      setError(
-        distanceMeters == null
-          ? 'Activa el GPS o acércate al local. Si no puedes verificar, marca «Registrar sin verificación».'
-          : `Estás a ~${distanceMeters} m (máx. ${PRESENCE_RADIUS_METERS} m). Acércate o marca «Registrar sin verificación».`,
-      )
-      return
-    }
-
     if (!selfie) {
       setError('La selfie de check-in es obligatoria (tu cara en el local).')
       return
@@ -161,6 +144,14 @@ export function VisitFormPage() {
 
     setSaving(true)
     setError(null)
+    // Lectura fresca del GPS justo antes de guardar: debes estar a ≤ 25 m.
+    const check = await presence.verifyNow()
+    if (!check.ok) {
+      setError(check.message || 'Debes estar en el local para registrar la visita.')
+      setSaving(false)
+      return
+    }
+    const override = check.unverifiable
     const notes = withSinVerificacionNote(note.trim(), override)
     const photoFiles = files.slice(0, 5)
     const allPending = async () => {
@@ -181,6 +172,7 @@ export function VisitFormPage() {
           markVisited: closes && !override,
           closes: closes && !override,
           presenceOverride: override,
+          checkin: check.fix,
           evidences: await allPending(),
         })
         setSaved(true)
@@ -196,6 +188,7 @@ export function VisitFormPage() {
         notes,
         markVisited: closes && !override,
         presenceOverride: override,
+        position: check.fix,
       })
 
       if (closes && !override) {
@@ -235,6 +228,7 @@ export function VisitFormPage() {
             markVisited: false,
             closes: false,
             presenceOverride: override,
+            checkin: check.fix,
             evidences: await allPending(),
             existingVisitId: created.id,
           })
@@ -261,6 +255,7 @@ export function VisitFormPage() {
           markVisited: closes && !override,
           closes: closes && !override,
           presenceOverride: override,
+          checkin: check.fix,
           evidences: await allPending(),
         })
         setSaved(true)
@@ -306,7 +301,6 @@ export function VisitFormPage() {
               setNote('')
               setFiles([])
               setSelfie(null)
-              setForceUnverified(false)
               if (!locked) setCustomerId('')
             }}
           >
@@ -360,7 +354,6 @@ export function VisitFormPage() {
                 value={customerId}
                 onChange={(event) => {
                   setCustomerId(event.target.value)
-                  setForceUnverified(false)
                   setSaved(false)
                 }}
                 required
@@ -376,49 +369,19 @@ export function VisitFormPage() {
           )}
         </div>
 
-        <div className="ap-card ap-pad" style={{ marginBottom: 14 }}>
-          <p className="ap-eyebrow">Presencia GPS</p>
-          <p className="ap-list-sub" style={{ marginTop: 6 }}>
-            {!gps.position
-              ? gps.label || 'Obteniendo GPS…'
-              : distanceMeters == null
-                ? 'Local sin GPS o sin posición — no se puede verificar radio.'
-                : inRadius
-                  ? `En radio · ~${distanceMeters} m (máx. ${PRESENCE_RADIUS_METERS} m)`
-                  : `Fuera de radio · ~${distanceMeters} m (máx. ${PRESENCE_RADIUS_METERS} m)`}
-          </p>
-          {needsOverride ? (
-            <label
-              style={{
-                display: 'flex',
-                gap: 10,
-                alignItems: 'flex-start',
-                marginTop: 12,
-                fontSize: 14,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={forceUnverified}
-                onChange={(e) => {
-                  setForceUnverified(e.target.checked)
-                  setSaved(false)
-                }}
-                style={{ marginTop: 3 }}
-              />
-              <span>
-                <strong>Registrar sin verificación</strong>
-                <span className="ap-list-sub" style={{ display: 'block', marginTop: 2 }}>
-                  Quedará marcada para revisión del administrador (no cuenta como visita en radio).
-                </span>
-              </span>
-            </label>
-          ) : canVerifyPresence ? (
-            <p className="ap-list-sub" style={{ marginTop: 8, color: '#059669' }}>
-              Listo para registrar con GPS verificado.
-            </p>
-          ) : null}
-        </div>
+        <PresenceCard
+          hasLocal={Boolean(customer)}
+          hasPosition={presence.hasPosition}
+          gpsLabel={presence.gpsLabel}
+          ok={presence.ok}
+          unverifiable={presence.unverifiable && !hasLocalGps}
+          distanceMeters={presence.distanceMeters}
+          accuracy={presence.accuracy}
+          message={presence.message}
+          refreshing={presence.refreshing}
+          onRefresh={() => void presence.refresh()}
+          action="visita"
+        />
 
         <fieldset className="ap-field" style={{ border: 0, padding: 0 }}>
           <legend className="ap-label" style={{ marginBottom: 8 }}>
@@ -513,7 +476,7 @@ export function VisitFormPage() {
         >
           {saving
             ? 'Guardando…'
-            : forceUnverified
+            : presence.unverifiable && hasLocalGps === false && customer
               ? 'Guardar sin verificación'
               : 'Guardar visita'}
         </button>

@@ -1,7 +1,7 @@
 export type LatLng = { lat: number; lng: number }
 
-/** Radio de presencia (mismo umbral que web Task D). */
-export const PRESENCE_RADIUS_METERS = 100
+/** Radio de presencia: el vendedor debe estar a ≤ 25 m del local (mismo umbral que la web). */
+export const PRESENCE_RADIUS_METERS = 25
 
 export const SIN_VERIFICACION_TAG = '[sin_verificacion]'
 
