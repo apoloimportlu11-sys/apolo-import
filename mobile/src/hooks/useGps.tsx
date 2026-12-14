@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
 
 export type GpsFix = { lat: number; lng: number; accuracy: number }
 export type GpsStatus = 'searching' | 'on' | 'denied' | 'off'
@@ -7,12 +15,15 @@ type GpsValue = {
   status: GpsStatus
   position: GpsFix | null
   label: string
+  /** Pide una lectura nueva y precisa del GPS ahora mismo. */
+  refreshNow: () => Promise<GpsFix | null>
 }
 
 const GpsContext = createContext<GpsValue>({
   status: 'searching',
   position: null,
   label: 'Buscando GPS',
+  refreshNow: async () => null,
 })
 
 function labelFor(status: GpsStatus) {
@@ -46,9 +57,37 @@ export function GpsProvider({ children }: { children: ReactNode }) {
     return () => navigator.geolocation.clearWatch(watch)
   }, [])
 
+  const refreshNow = useCallback(
+    () =>
+      new Promise<GpsFix | null>((resolve) => {
+        if (!navigator.geolocation) {
+          resolve(null)
+          return
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const fix = {
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              accuracy: pos.coords.accuracy,
+            }
+            setPosition(fix)
+            setStatus('on')
+            resolve(fix)
+          },
+          (err) => {
+            if (err.code === 1) setStatus('denied')
+            resolve(null)
+          },
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+        )
+      }),
+    [],
+  )
+
   const value = useMemo<GpsValue>(
-    () => ({ status, position, label: labelFor(status) }),
-    [status, position],
+    () => ({ status, position, label: labelFor(status), refreshNow }),
+    [status, position, refreshNow],
   )
 
   return <GpsContext.Provider value={value}>{children}</GpsContext.Provider>

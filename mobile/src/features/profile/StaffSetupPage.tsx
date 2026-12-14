@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
+import { PhotoField } from '../../components/ui/PhotoField.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { getSupabase } from '../../services/supabase.ts'
 
@@ -24,19 +25,8 @@ export function StaffSetupPage() {
   const { profile, refreshProfile, signOut } = useAuth()
   const [phone, setPhone] = useState(profile?.phone || '')
   const [file, setFile] = useState<File | null>(null)
-  const [preview, setPreview] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!file) {
-      setPreview(null)
-      return
-    }
-    const url = URL.createObjectURL(file)
-    setPreview(url)
-    return () => URL.revokeObjectURL(url)
-  }, [file])
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -131,38 +121,14 @@ export function StaffSetupPage() {
           />
         </div>
 
-        <div className="ap-field">
-          <span className="ap-label">Foto</span>
-          {preview ? (
-            <img
-              src={preview}
-              alt="Vista previa de la foto"
-              style={{ width: '100%', aspectRatio: '4 / 5', objectFit: 'cover', borderRadius: 16 }}
-            />
-          ) : (
-            <p className="ap-sub">Todavía no hay foto. Se usa en el carnet y no se puede saltar.</p>
-          )}
-          <label className="ap-btn ap-btn-secondary ap-btn-block" style={{ marginTop: 8 }}>
-            Tomar foto
-            <input
-              type="file"
-              accept="image/*"
-              capture="user"
-              style={{ display: 'none' }}
-              onChange={(event) => setFile(event.target.files?.[0] || null)}
-            />
-          </label>
-          <label className="ap-btn ap-btn-secondary ap-btn-block">
-            Elegir de la galería
-            <input
-              type="file"
-              accept="image/*"
-              style={{ display: 'none' }}
-              onChange={(event) => setFile(event.target.files?.[0] || null)}
-            />
-          </label>
-        </div>
-
+        <PhotoField
+          slotId="staff:foto"
+          label="Foto"
+          hint="Se usa en el carnet y no se puede saltar."
+          facing="user"
+          value={file}
+          onChange={setFile}
+        />
         {error ? (
           <p className="ap-error is-visible" role="alert">
             {error}

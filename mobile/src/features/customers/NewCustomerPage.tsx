@@ -1,11 +1,20 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Icon } from '../../components/ui/Icon.tsx'
+import { PhotoField } from '../../components/ui/PhotoField.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
+import { useFormDraft } from '../../hooks/useFormDraft.ts'
 import { useGps } from '../../hooks/useGps.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { createFieldEstablishment } from '../../services/establishment.ts'
+import { reverseGeocode } from '../../services/reverseGeocode.ts'
 import { getSupabase } from '../../services/supabase.ts'
+
+/** Precisión (m) a partir de la cual se avisa que el punto puede ser poco exacto. */
+const WEAK_ACCURACY_METERS = 50
+
+type GeoState = 'idle' | 'locating' | 'resolving' | 'ready' | 'nogps'
+type GeoSource = 'gps' | 'manual'
 
 export function NewCustomerPage() {
   const { profile } = useAuth()
@@ -22,49 +31,149 @@ export function NewCustomerPage() {
   const [notes, setNotes] = useState('')
   const [lat, setLat] = useState('')
   const [lng, setLng] = useState('')
+  const [accuracy, setAccuracy] = useState<number | null>(null)
+  const [geoDisplayName, setGeoDisplayName] = useState('')
+  const [geoSource, setGeoSource] = useState<GeoSource>('gps')
+  const [geoState, setGeoState] = useState<GeoState>('idle')
+  const [geoNote, setGeoNote] = useState<string | null>(null)
+  const [editCoords, setEditCoords] = useState(false)
   const [facadeFile, setFacadeFile] = useState<File | null>(null)
   const [referenceFile, setReferenceFile] = useState<File | null>(null)
-  const [facadePreview, setFacadePreview] = useState<string | null>(null)
-  const [referencePreview, setReferencePreview] = useState<string | null>(null)
+  /** Si un intento anterior ya creó el local, el reintento no lo duplica. */
+  const [createdId, setCreatedId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const locateRequest = useRef(0)
+  const autoRan = useRef(false)
+
+  const dirty = Boolean(
+    name.trim() ||
+      contact.trim() ||
+      phone.trim() ||
+      notes.trim() ||
+      facadeFile ||
+      referenceFile ||
+      createdId,
+  )
+
+  const snapshot = useMemo(
+    () => ({
+      fields: {
+        name,
+        contact,
+        phone,
+        address,
+        zone,
+        city,
+        notes,
+        lat,
+        lng,
+        accuracy,
+        geoDisplayName,
+        geoSource,
+        createdId,
+      },
+      files: { facade: facadeFile, reference: referenceFile },
+    }),
+    [
+      name,
+      contact,
+      phone,
+      address,
+      zone,
+      city,
+      notes,
+      lat,
+      lng,
+      accuracy,
+      geoDisplayName,
+      geoSource,
+      createdId,
+      facadeFile,
+      referenceFile,
+    ],
+  )
+
+  const draft = useFormDraft({
+    draftKey: profile ? `alta:${profile.id}` : null,
+    snapshot,
+    dirty,
+    onRestore: (saved) => {
+      const f = saved.fields
+      const text = (key: string) => (typeof f[key] === 'string' ? (f[key] as string) : '')
+      setName(text('name'))
+      setContact(text('contact'))
+      setPhone(text('phone'))
+      setAddress(text('address'))
+      setZone(text('zone'))
+      setCity(text('city'))
+      setNotes(text('notes'))
+      setLat(text('lat'))
+      setLng(text('lng'))
+      setAccuracy(typeof f.accuracy === 'number' ? f.accuracy : null)
+      setGeoDisplayName(text('geoDisplayName'))
+      setGeoSource(f.geoSource === 'manual' ? 'manual' : 'gps')
+      setCreatedId(typeof f.createdId === 'string' ? f.createdId : null)
+      const facade = saved.files?.facade
+      const reference = saved.files?.reference
+      setFacadeFile(facade instanceof File ? facade : null)
+      setReferenceFile(reference instanceof File ? reference : null)
+      if (text('lat') && text('lng')) setGeoState('ready')
+    },
+  })
+
+  /** Toma el GPS y, con red, rellena dirección / zona / ciudad. */
+  const locate = useCallback(
+    async (overwrite: boolean) => {
+      const request = ++locateRequest.current
+      setGeoNote(null)
+      setGeoState('locating')
+      const fix = (await gps.refreshNow()) ?? gps.position
+      if (request !== locateRequest.current) return
+      if (!fix) {
+        setGeoState('nogps')
+        setGeoNote('Sin señal de GPS. Activa la ubicación del teléfono y vuelve a intentar.')
+        return
+      }
+      setLat(fix.lat.toFixed(6))
+      setLng(fix.lng.toFixed(6))
+      setAccuracy(fix.accuracy)
+      setGeoSource('gps')
+      setEditCoords(false)
+
+      setGeoState('resolving')
+      const found = await reverseGeocode(fix.lat, fix.lng)
+      if (request !== locateRequest.current) return
+      if (found) {
+        // Sin pisar lo que el vendedor ya escribió, salvo que pida actualizar.
+        const merge = (next: string) => (prev: string) => (overwrite || !prev.trim() ? next || prev : prev)
+        setAddress(merge(found.address))
+        setZone(merge(found.zone))
+        setCity(merge(found.city))
+        setGeoDisplayName(found.displayName)
+      } else {
+        setGeoNote(
+          'No se pudo leer la dirección (¿sin internet?). Se guardará con tus coordenadas GPS; puedes escribirla si quieres.',
+        )
+      }
+      setGeoState('ready')
+    },
+    [gps],
+  )
+
+  // Al abrir la pantalla: ubicación + dirección automáticas (después de restaurar el borrador).
   useEffect(() => {
-    if (!gps.position) return
+    if (!draft.ready || autoRan.current) return
+    autoRan.current = true
     if (lat && lng) return
-    setLat(gps.position.lat.toFixed(6))
-    setLng(gps.position.lng.toFixed(6))
-  }, [gps.position, lat, lng])
+    void locate(false)
+  }, [draft.ready, lat, lng, locate])
 
+  // Si el GPS llega tarde, completar solo.
   useEffect(() => {
-    if (!facadeFile) {
-      setFacadePreview(null)
-      return
-    }
-    const url = URL.createObjectURL(facadeFile)
-    setFacadePreview(url)
-    return () => URL.revokeObjectURL(url)
-  }, [facadeFile])
-
-  useEffect(() => {
-    if (!referenceFile) {
-      setReferencePreview(null)
-      return
-    }
-    const url = URL.createObjectURL(referenceFile)
-    setReferencePreview(url)
-    return () => URL.revokeObjectURL(url)
-  }, [referenceFile])
-
-  function useCurrentGps() {
-    if (!gps.position) {
-      setError('Todavía no hay señal GPS. Espera un momento o escribe las coordenadas.')
-      return
-    }
-    setLat(gps.position.lat.toFixed(6))
-    setLng(gps.position.lng.toFixed(6))
-    setError(null)
-  }
+    if (geoState === 'nogps' && gps.position && !lat && !lng) void locate(false)
+  }, [geoState, gps.position, lat, lng, locate])
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -76,6 +185,10 @@ export function NewCustomerPage() {
     }
     const latN = Number(lat)
     const lngN = Number(lng)
+    if (!lat || !lng || !Number.isFinite(latN) || !Number.isFinite(lngN)) {
+      setError('Falta la ubicación. Toca «Actualizar ubicación» o espera la señal GPS.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -91,15 +204,52 @@ export function NewCustomerPage() {
         lng: lngN,
         facadePhoto: facadeFile,
         referencePhoto: referenceFile,
+        accuracyM: accuracy,
+        geoSource,
+        geoDisplayName: geoDisplayName || null,
+        existingCustomerId: createdId,
+        onCustomerCreated: setCreatedId,
       })
+      await draft.clear()
       await refresh()
       navigate(`/clientes/${created.id}`, { replace: true })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo registrar el establecimiento.')
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+      const message = err instanceof Error ? err.message : ''
+      setError(
+        offline || /failed to fetch|network|load failed/i.test(message)
+          ? 'Sin conexión. Tus datos y fotos quedaron guardados en el teléfono; vuelve a tocar «Registrar» cuando tengas señal.'
+          : message || 'No se pudo registrar el establecimiento.',
+      )
     } finally {
       setSaving(false)
     }
   }
+
+  async function discardDraft() {
+    await draft.discard()
+    locateRequest.current += 1
+    setName('')
+    setContact('')
+    setPhone('')
+    setAddress('')
+    setZone('')
+    setCity('')
+    setNotes('')
+    setLat('')
+    setLng('')
+    setAccuracy(null)
+    setGeoDisplayName('')
+    setFacadeFile(null)
+    setReferenceFile(null)
+    setCreatedId(null)
+    setError(null)
+    void locate(false)
+  }
+
+  const busyGeo = geoState === 'locating' || geoState === 'resolving'
+  const hasCoords = Boolean(lat && lng)
+  const weak = accuracy != null && accuracy > WEAK_ACCURACY_METERS
 
   return (
     <section className="ap-screen">
@@ -116,60 +266,124 @@ export function NewCustomerPage() {
           </div>
         </div>
         <p className="ap-sub">
-          Dos fotos obligatorias y GPS. Queda en tu cartera y aparece en el mapa de logística.
+          Nombre y dos fotos. La ubicación y la dirección se toman de tu GPS. Queda en tu cartera y
+          aparece en el mapa de logística.
         </p>
       </header>
 
+      {draft.restored ? (
+        <div className="ap-offline" style={{ margin: '0 0 12px', justifyContent: 'space-between', gap: 8 }}>
+          <span>Recuperamos lo que estabas registrando.</span>
+          <button type="button" className="ap-linkbtn" onClick={() => void discardDraft()}>
+            Descartar
+          </button>
+        </div>
+      ) : null}
+
       <form className="ap-stack-12" onSubmit={onSubmit}>
-        <PhotoSlot
+        <div className="ap-card ap-pad">
+          <p className="ap-eyebrow">Ubicación GPS</p>
+          <p className="ap-list-title" style={{ marginTop: 4 }}>
+            {busyGeo
+              ? geoState === 'locating'
+                ? 'Obteniendo tu ubicación…'
+                : 'Obteniendo la dirección de tu ubicación…'
+              : hasCoords
+                ? address || 'Ubicación fijada'
+                : 'Sin ubicación todavía'}
+          </p>
+          {hasCoords ? (
+            <p className="ap-list-sub" style={{ marginTop: 4 }}>
+              {[zone, city].filter(Boolean).join(' · ')}
+              {zone || city ? ' · ' : ''}
+              {lat}, {lng}
+              {accuracy != null ? ` · ±${Math.round(accuracy)} m` : ''}
+            </p>
+          ) : (
+            <p className="ap-list-sub" style={{ marginTop: 4 }}>
+              {gps.status === 'denied' ? 'Permiso de ubicación denegado.' : gps.label}
+            </p>
+          )}
+          {weak ? (
+            <p className="ap-error is-visible" style={{ marginTop: 8 }}>
+              La precisión es baja (±{Math.round(accuracy ?? 0)} m). Sal a cielo abierto, espera unos
+              segundos y toca «Actualizar ubicación».
+            </p>
+          ) : null}
+          {geoNote ? (
+            <p className="ap-list-sub" style={{ marginTop: 8 }}>
+              {geoNote}
+            </p>
+          ) : null}
+          <button
+            className="ap-btn ap-btn-primary ap-btn-block"
+            type="button"
+            style={{ marginTop: 10 }}
+            disabled={busyGeo}
+            onClick={() => void locate(true)}
+          >
+            {busyGeo ? 'Buscando…' : hasCoords ? 'Actualizar ubicación y dirección' : 'Usar mi ubicación y dirección'}
+          </button>
+          <button
+            type="button"
+            className="ap-linkbtn"
+            style={{ marginTop: 8 }}
+            onClick={() => setEditCoords((v) => !v)}
+          >
+            {editCoords ? 'Ocultar coordenadas' : 'Editar coordenadas manualmente'}
+          </button>
+          {editCoords ? (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
+              <input
+                className="ap-input"
+                inputMode="decimal"
+                placeholder="Lat"
+                value={lat}
+                onChange={(e) => {
+                  setLat(e.target.value)
+                  setGeoSource('manual')
+                }}
+              />
+              <input
+                className="ap-input"
+                inputMode="decimal"
+                placeholder="Lng"
+                value={lng}
+                onChange={(e) => {
+                  setLng(e.target.value)
+                  setGeoSource('manual')
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
+
+        <PhotoField
+          slotId="alta:fachada"
           label="Foto fachada *"
           hint="Frente del local"
-          preview={facadePreview}
-          onPick={setFacadeFile}
+          value={facadeFile}
+          onChange={setFacadeFile}
         />
-        <PhotoSlot
+        <PhotoField
+          slotId="alta:referencia"
           label="Foto referencia *"
           hint="Entrada, interior o punto de venta"
-          preview={referencePreview}
-          onPick={setReferenceFile}
+          value={referenceFile}
+          onChange={setReferenceFile}
         />
 
         <Field label="Nombre comercial *" value={name} onChange={setName} required />
-        <Field label="Dirección *" value={address} onChange={setAddress} required />
+        <Field
+          label="Dirección (automática, puedes corregirla)"
+          value={address}
+          onChange={setAddress}
+          placeholder="Se llena con tu GPS"
+        />
         <Field label="Contacto" value={contact} onChange={setContact} />
         <Field label="Teléfono" value={phone} onChange={setPhone} inputMode="tel" />
         <Field label="Zona / barrio" value={zone} onChange={setZone} />
         <Field label="Ciudad" value={city} onChange={setCity} />
-
-        <div className="ap-field">
-          <span className="ap-label">Ubicación GPS *</span>
-          <p className="ap-sub" style={{ margin: '0 0 8px' }}>
-            {gps.status === 'on'
-              ? `Señal OK${gps.position ? ` · ±${Math.round(gps.position.accuracy)} m` : ''}`
-              : gps.label}
-          </p>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <input
-              className="ap-input"
-              inputMode="decimal"
-              placeholder="Lat"
-              value={lat}
-              onChange={(e) => setLat(e.target.value)}
-              required
-            />
-            <input
-              className="ap-input"
-              inputMode="decimal"
-              placeholder="Lng"
-              value={lng}
-              onChange={(e) => setLng(e.target.value)}
-              required
-            />
-          </div>
-          <button className="ap-btn ap-btn-secondary ap-btn-block" type="button" onClick={useCurrentGps} style={{ marginTop: 8 }}>
-            Usar mi ubicación
-          </button>
-        </div>
 
         <div className="ap-field">
           <label className="ap-label" htmlFor="alta-notes">
@@ -186,49 +400,15 @@ export function NewCustomerPage() {
 
         {error ? <p className="ap-error is-visible">{error}</p> : null}
 
-        <button className="ap-btn ap-btn-primary ap-btn-block" type="submit" disabled={saving}>
+        <button
+          className="ap-btn ap-btn-primary ap-btn-block"
+          type="submit"
+          disabled={saving || busyGeo}
+        >
           {saving ? 'Registrando…' : 'Registrar establecimiento'}
         </button>
       </form>
     </section>
-  )
-}
-
-function PhotoSlot({
-  label,
-  hint,
-  preview,
-  onPick,
-}: {
-  label: string
-  hint: string
-  preview: string | null
-  onPick: (file: File | null) => void
-}) {
-  return (
-    <div className="ap-field">
-      <span className="ap-label">{label}</span>
-      <p className="ap-sub" style={{ margin: 0 }}>
-        {hint}
-      </p>
-      {preview ? (
-        <img
-          src={preview}
-          alt=""
-          style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 16, marginTop: 8 }}
-        />
-      ) : null}
-      <label className="ap-btn ap-btn-secondary ap-btn-block" style={{ marginTop: 8 }}>
-        {preview ? 'Cambiar foto' : 'Tomar o elegir foto'}
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          style={{ display: 'none' }}
-          onChange={(e) => onPick(e.target.files?.[0] || null)}
-        />
-      </label>
-    </div>
   )
 }
 
@@ -238,14 +418,16 @@ function Field({
   onChange,
   inputMode,
   required,
+  placeholder,
 }: {
   label: string
   value: string
   onChange: (value: string) => void
   inputMode?: 'tel' | 'text'
   required?: boolean
+  placeholder?: string
 }) {
-  const id = label.toLowerCase().replace(/[^a-z0-9]+/gi, '-')
+  const id = `alta-${label.toLowerCase().replace(/[^a-z0-9]+/gi, '-')}`
   return (
     <div className="ap-field">
       <label className="ap-label" htmlFor={id}>
@@ -257,6 +439,7 @@ function Field({
         inputMode={inputMode}
         value={value}
         required={required}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
       />
     </div>

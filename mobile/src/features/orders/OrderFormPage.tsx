@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../../components/ui/Icon.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
+import { useFormDraft } from '../../hooks/useFormDraft.ts'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import {
   createSellerOrder,
@@ -34,6 +35,27 @@ export function OrderFormPage() {
     if (preset?.id) setCustomerId(preset.id)
   }, [preset?.id])
 
+  // Borrador: el pedido en curso sobrevive a volver a la app o a que Android la recargue.
+  const draftSnapshot = useMemo(
+    () => ({
+      fields: { customerId, productId, presentationId, quantity, cart, notes },
+    }),
+    [customerId, productId, presentationId, quantity, cart, notes],
+  )
+  const draft = useFormDraft({
+    draftKey: profile ? `pedido:${profile.id}:${params.get('cliente') || 'libre'}` : null,
+    snapshot: draftSnapshot,
+    dirty: Boolean(cart.length || notes.trim()),
+    onRestore: (saved) => {
+      const f = saved.fields
+      if (!preset?.id && typeof f.customerId === 'string') setCustomerId(f.customerId)
+      if (typeof f.productId === 'string') setProductId(f.productId)
+      if (typeof f.presentationId === 'string') setPresentationId(f.presentationId)
+      if (typeof f.quantity === 'number') setQuantity(f.quantity)
+      if (Array.isArray(f.cart)) setCart(f.cart as CartLine[])
+      if (typeof f.notes === 'string') setNotes(f.notes)
+    },
+  })
   useEffect(() => {
     const supabase = getSupabase()
     if (!supabase) return
@@ -115,6 +137,7 @@ export function OrderFormPage() {
         notes,
         lines: cart.map(({ key: _key, ...line }) => line),
       })
+      await draft.clear()
       navigate('/pedidos', { state: { justCreated: created.code } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar el pedido.')
@@ -141,6 +164,26 @@ export function OrderFormPage() {
           Puedes agregar varios productos. Logística los ve para alistar.
         </p>
       </header>
+
+      {draft.restored ? (
+        <div className="ap-offline" style={{ margin: '0 0 12px', justifyContent: 'space-between', gap: 8 }}>
+          <span>Recuperamos el pedido que estabas armando.</span>
+          <button
+            type="button"
+            className="ap-linkbtn"
+            onClick={() => {
+              void draft.discard()
+              setCart([])
+              setNotes('')
+              setProductId('')
+              setPresentationId('')
+              setQuantity(1)
+            }}
+          >
+            Descartar
+          </button>
+        </div>
+      ) : null}
 
       <form className="ap-stack-12" onSubmit={onSubmit}>
         <div className="ap-field">

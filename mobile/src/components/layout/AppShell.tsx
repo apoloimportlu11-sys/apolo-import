@@ -5,6 +5,7 @@ import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { useGps } from '../../hooks/useGps.tsx'
 import { useTracking } from '../../hooks/useTracking.tsx'
 import { LoadingState } from '../feedback/Status.tsx'
+import { BreakBanner } from '../break/BreakBanner.tsx'
 import { BottomNav } from '../navigation/BottomNav.tsx'
 import { Icon } from '../ui/Icon.tsx'
 import { countPendingVisits, flushPendingVisits } from '../../services/offlineQueue.ts'
@@ -16,7 +17,9 @@ const stack = /^\/(clientes\/nuevo|clientes\/[^/]+|visitas\/nueva|pedidos\/nuevo
 export function AppShell() {
   const location = useLocation()
   const { profile } = useAuth()
-  const { loading: portfolioLoading } = usePortfolio()
+  const { loading: portfolioLoading, customers } = usePortfolio()
+  // Solo bloquea la pantalla en la primera carga: un refresco nunca debe desmontar el formulario.
+  const showInitialLoading = portfolioLoading && customers.length === 0
   const gps = useGps()
   const tracking = useTracking()
   const nested = stack.test(location.pathname)
@@ -78,17 +81,23 @@ export function AppShell() {
           <span className="ap-net-sep" aria-hidden="true" />
           <span className={`ap-net-item ${tracking.enabled ? 'is-ok' : ''}`}>
             <Icon name="cloud" className="od-icon i-14" />
-            {tracking.enabled
-              ? tracking.sentCount > 0
-                ? `Traza · ${tracking.sentCount}`
-                : 'Traza ON'
-              : 'Traza off'}
+            {tracking.paused
+              ? 'Traza en pausa'
+              : tracking.enabled
+                ? tracking.pendingCount > 0
+                  ? `Traza · ${tracking.pendingCount} por subir`
+                  : tracking.sentCount > 0
+                    ? `Traza · ${tracking.sentCount}`
+                    : 'Traza ON'
+                : 'Traza off'}
           </span>
         </div>
       )}
 
+      <BreakBanner />
+
       <main className="ap-scroll">
-        {portfolioLoading ? (
+        {showInitialLoading ? (
           <div className="ap-screen">
             <LoadingState label="Cargando tu cartera" />
           </div>

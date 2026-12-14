@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -68,12 +69,17 @@ async function loadProfile(userId: string, email: string | undefined): Promise<S
   }
 }
 
+function sameProfile(a: StaffProfile, b: StaffProfile) {
+  return (Object.keys(a) as Array<keyof StaffProfile>).every((key) => a[key] === b[key])
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const configured = supabaseConfigStatus().configured
   const [loading, setLoading] = useState(true)
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<StaffProfile | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const profileIdRef = useRef<string | null>(null)
 
   const refreshProfile = useCallback(async () => {
     const supabase = getSupabase()
@@ -89,7 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
     const next = await loadProfile(current.user.id, current.user.email)
-    setProfile(next)
+    profileIdRef.current = next?.id ?? null
+    setProfile((prev) => (prev && next && sameProfile(prev, next) ? prev : next))
   }, [])
 
   useEffect(() => {
@@ -105,7 +112,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(data.session)
       try {
         if (data.session?.user) {
-          setProfile(await loadProfile(data.session.user.id, data.session.user.email))
+          const loaded = await loadProfile(data.session.user.id, data.session.user.email)
+          profileIdRef.current = loaded?.id ?? null
+          setProfile(loaded)
         } else {
           setProfile(null)
         }
@@ -117,17 +126,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     })
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession)
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!nextSession?.user) {
+        profileIdRef.current = null
+        setSession(null)
         setProfile(null)
         return
       }
-      void loadProfile(nextSession.user.id, nextSession.user.email)
-        .then(setProfile)
+      const userId = nextSession.user.id
+      // Al volver a la app Supabase vuelve a emitir SIGNED_IN / TOKEN_REFRESHED
+      // del mismo usuario. Se actualiza el token pero NO se recrea el perfil
+      // (eso desmontaba los formularios y se perdían los datos).
+      setSession((prev) => {
+        if (
+          prev &&
+          prev.user.id === userId &&
+          prev.access_token === nextSession.access_token
+        ) {
+          return prev
+        }
+        return nextSession
+      })
+      const sameUser = profileIdRef.current === userId
+      if (sameUser && event !== 'USER_UPDATED') return
+      void loadProfile(userId, nextSession.user.email)
+        .then((next) => {
+          if (!mounted) return
+          if (next) profileIdRef.current = next.id
+          setProfile((prev) => (prev && next && sameProfile(prev, next) ? prev : next))
+        })
         .catch((err) => {
           setError(err instanceof Error ? err.message : 'No se pudo leer el perfil')
-          setProfile(null)
+          // Sin red no se cierra la sesión: se conserva el perfil que ya había.
+          if (!sameUser) setProfile(null)
         })
     })
 
@@ -168,6 +199,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabase.auth.signOut()
       throw new Error('Esta app es solo para el personal de campo')
     }
+    profileIdRef.current = next.id
     setSession(data.session)
     setProfile(next)
   }, [])
@@ -176,6 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const supabase = getSupabase()
     if (!supabase) return
     await supabase.auth.signOut()
+    profileIdRef.current = null
     setSession(null)
     setProfile(null)
   }, [])

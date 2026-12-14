@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ErrorState } from '../../components/feedback/Status.tsx'
 import { Icon } from '../../components/ui/Icon.tsx'
+import { PhotoField } from '../../components/ui/PhotoField.tsx'
 import { useAuth } from '../../hooks/useAuth.tsx'
+import { useFormDraft } from '../../hooks/useFormDraft.ts'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { saveCustomerCard, uploadCustomerPhoto } from '../../services/establishment.ts'
 import { getSupabase } from '../../services/supabase.ts'
@@ -20,13 +22,16 @@ export function CustomerProfilePage() {
   const [city, setCity] = useState('')
   const [notes, setNotes] = useState('')
   const [file, setFile] = useState<File | null>(null)
-  const [preview, setPreview] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
 
+  // Se rellena una sola vez por local: un refresco de la cartera no debe pisar lo que se está editando.
+  const prefilledFor = useRef<string | null>(null)
+  const customerKey = customer?.id ?? null
   useEffect(() => {
-    if (!customer) return
+    if (!customer || prefilledFor.current === customer.id) return
+    prefilledFor.current = customer.id
     setName(customer.tradeName)
     setContact(customer.contact === '—' ? '' : customer.contact)
     setPhone(customer.phone)
@@ -35,15 +40,39 @@ export function CustomerProfilePage() {
     setCity(customer.city)
   }, [customer])
 
-  useEffect(() => {
-    if (!file) {
-      setPreview(null)
-      return
-    }
-    const url = URL.createObjectURL(file)
-    setPreview(url)
-    return () => URL.revokeObjectURL(url)
-  }, [file])
+  const draftSnapshot = useMemo(
+    () => ({
+      fields: { name, contact, phone, address, zone, city, notes },
+      files: { photo: file },
+    }),
+    [name, contact, phone, address, zone, city, notes, file],
+  )
+  const draft = useFormDraft({
+    draftKey: profile && customerKey ? `ficha:${profile.id}:${customerKey}` : null,
+    snapshot: draftSnapshot,
+    dirty: Boolean(
+      file ||
+        notes.trim() ||
+        (customer &&
+          (name !== customer.tradeName ||
+            phone !== customer.phone ||
+            address !== customer.address ||
+            city !== customer.city)),
+    ),
+    onRestore: (saved) => {
+      const f = saved.fields
+      const text = (key: string, current: string) => (typeof f[key] === 'string' ? (f[key] as string) : current)
+      setName((v) => text('name', v))
+      setContact((v) => text('contact', v))
+      setPhone((v) => text('phone', v))
+      setAddress((v) => text('address', v))
+      setZone((v) => text('zone', v))
+      setCity((v) => text('city', v))
+      setNotes((v) => text('notes', v))
+      const photo = saved.files?.photo
+      setFile(photo instanceof File ? photo : null)
+    },
+  })
 
   if (!customer) {
     return (
@@ -61,7 +90,7 @@ export function CustomerProfilePage() {
     )
   }
 
-  const photo = preview || customer.photoUrl
+  const photo = customer.photoUrl
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -87,6 +116,7 @@ export function CustomerProfilePage() {
         photoUrl,
         notes,
       })
+      await draft.clear()
       setSaved(true)
       setFile(null)
       await refresh()
@@ -134,25 +164,45 @@ export function CustomerProfilePage() {
         </p>
       )}
 
-      <form className="ap-stack-12" onSubmit={onSubmit}>
-        {photo ? (
-          <img src={photo} alt="" style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 16 }} />
-        ) : (
-          <p className="ap-sub">Esta ficha todavía no tiene foto del establecimiento.</p>
-        )}
-        <label className="ap-btn ap-btn-secondary ap-btn-block">
-          {photo ? 'Cambiar foto del local' : 'Tomar foto del local'}
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            style={{ display: 'none' }}
-            onChange={(event) => {
-              setFile(event.target.files?.[0] || null)
-              setSaved(false)
+      {draft.restored ? (
+        <div className="ap-offline" style={{ margin: '0 0 12px', justifyContent: 'space-between', gap: 8 }}>
+          <span>Recuperamos lo que estabas editando.</span>
+          <button
+            type="button"
+            className="ap-linkbtn"
+            onClick={() => {
+              void draft.discard()
+              setName(customer.tradeName)
+              setContact(customer.contact === '—' ? '' : customer.contact)
+              setPhone(customer.phone)
+              setAddress(customer.address)
+              setZone(customer.zone === 'Sin zona' ? '' : customer.zone)
+              setCity(customer.city)
+              setNotes('')
+              setFile(null)
             }}
-          />
-        </label>
+          >
+            Descartar
+          </button>
+        </div>
+      ) : null}
+
+      <form className="ap-stack-12" onSubmit={onSubmit}>
+        {photo && !file ? (
+          <img src={photo} alt="" style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 16 }} />
+        ) : null}
+        {!photo && !file ? (
+          <p className="ap-sub">Esta ficha todavía no tiene foto del establecimiento.</p>
+        ) : null}
+        <PhotoField
+          slotId={`ficha:${customer.id}:foto`}
+          label={photo ? 'Cambiar foto del local' : 'Foto del local'}
+          value={file}
+          onChange={(next) => {
+            setFile(next)
+            setSaved(false)
+          }}
+        />
         <Field label="Nombre comercial" value={name} onChange={setName} />
         <Field label="Contacto" value={contact} onChange={setContact} />
         <Field label="Teléfono" value={phone} onChange={setPhone} inputMode="tel" />

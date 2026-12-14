@@ -216,12 +216,79 @@ export async function fetchGpsLastPositions(
   };
 }
 
+function trailMeters(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+) {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * Limpia el "garabato" del GPS cuando la persona está quieta:
+ * descarta puntos de baja precisión, saltos imposibles y el temblor
+ * dentro del radio de error. Solo cambia lo que se dibuja, no la base de datos.
+ */
+export function cleanGpsTrail(points: GpsTrailPoint[]): GpsTrailPoint[] {
+  const sorted = [...points].sort((a, b) =>
+    a.recordedAt.localeCompare(b.recordedAt)
+  );
+  const kept: GpsTrailPoint[] = [];
+  let anchor: GpsTrailPoint | null = null;
+  for (const p of sorted) {
+    const acc = p.accuracyM ?? 0;
+    if (acc > 50) continue;
+    if (!anchor) {
+      kept.push(p);
+      anchor = p;
+      continue;
+    }
+    const dist = trailMeters(anchor, p);
+    const seconds = Math.max(
+      1,
+      (new Date(p.recordedAt).getTime() -
+        new Date(anchor.recordedAt).getTime()) /
+        1000
+    );
+    if (dist > 100 && dist / seconds > 45) continue; // salto imposible (>160 km/h)
+    const noise = Math.max(25, 1.5 * Math.max(acc, anchor.accuracyM ?? 0));
+    if (dist < noise) continue; // temblor estando quieto
+    kept.push(p);
+    anchor = p;
+  }
+  // Picos aislados: va y vuelve casi al mismo sitio.
+  const out: GpsTrailPoint[] = [];
+  for (let i = 0; i < kept.length; i += 1) {
+    const prev = out[out.length - 1];
+    const cur = kept[i];
+    const next = kept[i + 1];
+    if (prev && next) {
+      const toCur = trailMeters(prev, cur);
+      const toNext = trailMeters(cur, next);
+      const across = trailMeters(prev, next);
+      if (Math.min(toCur, toNext) > 60 && across < 0.5 * Math.min(toCur, toNext)) {
+        continue;
+      }
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
 export function groupTrailByUser(points: GpsTrailPoint[]) {
   const map = new Map<string, GpsTrailPoint[]>();
   for (const point of points) {
     const list = map.get(point.userId) || [];
     list.push(point);
     map.set(point.userId, list);
+  }
+  for (const [userId, list] of map) {
+    map.set(userId, cleanGpsTrail(list));
   }
   return map;
 }

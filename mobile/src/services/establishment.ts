@@ -83,17 +83,34 @@ export async function createFieldEstablishment(
     lng: number
     facadePhoto: File
     referencePhoto: File
+    /** Precisión del GPS en metros (se guarda como referencia). */
+    accuracyM?: number | null
+    /** 'gps' = ubicación y dirección tomadas del GPS; 'manual' = escritas a mano. */
+    geoSource?: 'gps' | 'manual'
+    /** Texto completo de la geocodificación inversa, si hubo. */
+    geoDisplayName?: string | null
+    /** Si un intento anterior ya creó el local, se reanuda sin duplicarlo. */
+    existingCustomerId?: string | null
+    /** Se llama apenas existe el local, para poder reintentar sin duplicar. */
+    onCustomerCreated?: (customerId: string) => void
   },
 ) {
   const name = input.name.trim()
-  const address = input.address.trim()
   if (!name) throw new Error('El nombre del establecimiento es obligatorio.')
-  if (!address) throw new Error('La dirección es obligatoria.')
   if (!input.facadePhoto || !input.referencePhoto) {
     throw new Error('Se requieren dos fotos: fachada y referencia del local.')
   }
   if (!isValidCoord(input.lat, input.lng)) {
     throw new Error('Activa el GPS o fija coordenadas válidas para ubicar el local en el mapa.')
+  }
+  // La dirección ya no se teclea: si no hay texto se usa la ubicación del GPS.
+  const address =
+    input.address.trim() || `Ubicación GPS ${input.lat.toFixed(5)}, ${input.lng.toFixed(5)}`
+  const geoSource = input.geoSource ?? 'manual'
+
+  let customerId: string | null = input.existingCustomerId ?? null
+  if (customerId) {
+    return finishFieldEstablishment(supabase, customerId, input, address, geoSource)
   }
 
   const { data: created, error: createError } = await supabase.rpc('crm_create_my_establishment', {
@@ -109,7 +126,6 @@ export async function createFieldEstablishment(
     p_sheet_extra: {},
   })
 
-  let customerId: string | null = null
   if (createError) {
     if (
       createError.code === 'PGRST202' ||
@@ -139,7 +155,21 @@ export async function createFieldEstablishment(
   }
 
   if (!customerId) throw new Error('No se pudo crear el establecimiento (RLS).')
+  input.onCustomerCreated?.(customerId)
 
+  return finishFieldEstablishment(supabase, customerId, input, address, geoSource)
+}
+
+type FieldEstablishmentInput = Parameters<typeof createFieldEstablishment>[1]
+
+/** Fotos + GPS del local. Se puede repetir sin duplicar el local ni su ubicación. */
+async function finishFieldEstablishment(
+  supabase: SupabaseClient,
+  customerId: string,
+  input: FieldEstablishmentInput,
+  address: string,
+  geoSource: 'gps' | 'manual',
+) {
   const facadeUrl = await uploadCustomerPhoto(supabase, customerId, input.facadePhoto, 'foto.jpg')
   const referenceUrl = await uploadCustomerPhoto(
     supabase,
@@ -155,6 +185,11 @@ export async function createFieldEstablishment(
       sheet_extra: {
         photo_referencia: referenceUrl,
         alta_origen: 'movil_campo',
+        geo_origen: geoSource,
+        ...(input.accuracyM != null && Number.isFinite(input.accuracyM)
+          ? { gps_precision_m: Math.round(input.accuracyM) }
+          : {}),
+        ...(input.geoDisplayName ? { geo_direccion_gps: input.geoDisplayName } : {}),
       },
     })
     .eq('id', customerId)
@@ -167,21 +202,31 @@ export async function createFieldEstablishment(
     )
   }
 
-  const { error: locError } = await supabase.from('customer_locations').insert({
-    customer_id: customerId,
-    label: 'Principal',
-    address,
-    city: input.city?.trim() || null,
-    reference_note: 'geo:street · alta móvil',
-    lat: input.lat,
-    lng: input.lng,
-    is_primary: true,
-  })
-  if (locError) {
-    throw new Error(
-      locError.message ||
-        'El local se creó pero no se pudo guardar el GPS. Revisa permisos de customer_locations.',
-    )
+  const { data: existingLoc } = await supabase
+    .from('customer_locations')
+    .select('id')
+    .eq('customer_id', customerId)
+    .eq('is_primary', true)
+    .limit(1)
+    .maybeSingle()
+
+  if (!existingLoc) {
+    const { error: locError } = await supabase.from('customer_locations').insert({
+      customer_id: customerId,
+      label: 'Principal',
+      address,
+      city: input.city?.trim() || null,
+      reference_note: geoSource === 'gps' ? 'geo:gps · alta móvil' : 'geo:street · alta móvil',
+      lat: input.lat,
+      lng: input.lng,
+      is_primary: true,
+    })
+    if (locError) {
+      throw new Error(
+        locError.message ||
+          'El local se creó pero no se pudo guardar el GPS. Revisa permisos de customer_locations.',
+      )
+    }
   }
 
   return { id: customerId, photoUrl: facadeUrl, referenceUrl }

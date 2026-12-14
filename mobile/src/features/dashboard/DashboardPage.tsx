@@ -6,6 +6,7 @@ import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import { useTracking } from '../../hooks/useTracking.tsx'
 import { initials } from '../../components/ui/initials.ts'
 import { Icon } from '../../components/ui/Icon.tsx'
+import { BreakCard } from '../../components/break/BreakCard.tsx'
 import { fetchTodayRoute, type TodayRoute } from '../../services/fieldRoute.ts'
 import { fetchSellerCoverageZones } from '../../services/coverageZones.ts'
 import { getSupabase } from '../../services/supabase.ts'
@@ -94,6 +95,8 @@ export function DashboardPage() {
         </div>
       </header>
 
+      <BreakCard />
+
       <div className="ap-card ap-pad" style={{ marginBottom: 12 }}>
         <div className="ap-head-row" style={{ alignItems: 'center' }}>
           <div style={{ minWidth: 0, flex: 1 }}>
@@ -102,17 +105,27 @@ export function DashboardPage() {
               Compartir ubicación
             </p>
             <p className="ap-list-sub">
-              {tracking.enabled
-                ? gps.status === 'on'
-                  ? `Activo · ${tracking.sentCount} punto${tracking.sentCount === 1 ? '' : 's'} enviados`
-                  : `Activo · ${gps.label}`
-                : 'Apagado. La logística no ve tu recorrido hasta que lo actives.'}
+              {tracking.paused
+                ? 'En pausa durante tu receso. Se reanuda al terminarlo.'
+                : tracking.enabled
+                  ? tracking.background
+                    ? `Activo también con la pantalla bloqueada · ${tracking.sentCount} punto${tracking.sentCount === 1 ? '' : 's'} enviados`
+                    : gps.status === 'on'
+                      ? `Activo mientras la app esté abierta · ${tracking.sentCount} enviados`
+                      : `Activo · ${gps.label}`
+                  : 'Apagado. Logística no ve tu recorrido hasta que lo actives.'}
+              {tracking.enabled && tracking.pendingCount > 0
+                ? `  · ${tracking.pendingCount} por subir`
+                : ''}
             </p>
             {tracking.lastError ? (
               <p className="ap-error is-visible" style={{ marginTop: 6 }}>
                 {tracking.lastError}
               </p>
             ) : null}
+            <Link className="ap-linkbtn" to="/recorrido" style={{ marginTop: 6, display: 'inline-flex' }}>
+              Ver mi recorrido de hoy <Icon name="chevronRight" className="od-icon i-14" />
+            </Link>
           </div>
           <button
             type="button"

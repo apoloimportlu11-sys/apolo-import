@@ -29,6 +29,8 @@ import {
   type LogisticsThemeChoice,
 } from "@/lib/logistics-theme";
 import LogisticsNav from "@/components/logistica/LogisticsNav";
+import { StaffBreaksProvider } from "@/components/logistica/StaffBreaksProvider";
+import StaffBreaksChip from "@/components/logistica/StaffBreaksChip";
 import { cn } from "@/lib/utils";
 
 const themeOptions: {
@@ -171,6 +173,7 @@ export default function LogisticsShell({
   }
 
   return (
+    <StaffBreaksProvider>
     <div className="logistica-layout-root flex h-screen min-h-screen w-full overflow-hidden bg-[var(--logistica-canvas)] text-[var(--logistica-ink)]">
       <aside className="hidden min-h-screen w-64 shrink-0 flex-col border-r border-[var(--logistica-sidebar-line)] bg-[var(--logistica-sidebar)] text-[var(--logistica-sidebar-ink)] lg:flex">
         <div className="flex items-center gap-3 border-b border-[var(--logistica-sidebar-line)] px-5 py-4">
@@ -328,6 +331,7 @@ export default function LogisticsShell({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {role ? <StaffBreaksChip /> : null}
             <div
               className="hidden items-center gap-0.5 rounded border border-[var(--logistica-line)] p-0.5 sm:flex"
               role="group"
@@ -389,5 +393,6 @@ export default function LogisticsShell({
         ) : null}
       </div>
     </div>
+    </StaffBreaksProvider>
   );
 }

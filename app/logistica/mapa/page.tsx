@@ -1,5 +1,6 @@
 "use client";
 
+import StaffBreaksPanel from "@/components/logistica/StaffBreaksPanel";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -712,6 +713,20 @@ function LogisticaMapaContent() {
           </div>
 
           <aside className="space-y-4 lg:col-span-4">
+            <StaffBreaksPanel
+              userId={tracking ? sellerFocus : undefined}
+              onSelectUser={(uid) => {
+                const pos = lastPositions.find((p) => p.userId === uid);
+                if (!pos) return;
+                setFocusRequest({
+                  userId: pos.userId,
+                  lat: pos.lat,
+                  lng: pos.lng,
+                  nonce: Date.now(),
+                  label: `Última ubicación de ${pos.userName || "Personal"} (en receso)`,
+                });
+              }}
+            />
             {!tracking ? <FieldMapLegend compact /> : null}
             {tracking ? (
               <div className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">

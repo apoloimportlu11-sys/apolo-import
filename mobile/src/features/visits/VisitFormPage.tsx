@@ -1,4 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { PhotoField, PhotoGalleryField } from '../../components/ui/PhotoField.tsx'
+import { useFormDraft } from '../../hooks/useFormDraft.ts'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState } from '../../components/feedback/Status.tsx'
 import { Icon } from '../../components/ui/Icon.tsx'
@@ -53,6 +55,31 @@ export function VisitFormPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+
+  // Borrador: no se pierde si Android recarga la app (cámara, cambio de app, cierre).
+  const draftSnapshot = useMemo(
+    () => ({
+      fields: { customerId, outcome, note, forceUnverified },
+      files: { selfie, photos: files },
+    }),
+    [customerId, outcome, note, forceUnverified, selfie, files],
+  )
+  const draft = useFormDraft({
+    draftKey: profile ? `visita:${profile.id}:${preselectedId || 'libre'}` : null,
+    snapshot: draftSnapshot,
+    dirty: Boolean(note.trim() || selfie || files.length || (!locked && customerId)),
+    onRestore: (saved) => {
+      const f = saved.fields
+      if (!locked && typeof f.customerId === 'string') setCustomerId(f.customerId)
+      if (typeof f.outcome === 'string') setOutcome(f.outcome)
+      if (typeof f.note === 'string') setNote(f.note)
+      setForceUnverified(f.forceUnverified === true)
+      const savedSelfie = saved.files?.selfie
+      const savedPhotos = saved.files?.photos
+      setSelfie(savedSelfie instanceof File ? savedSelfie : null)
+      setFiles(Array.isArray(savedPhotos) ? savedPhotos.slice(0, 5) : [])
+    },
+  })
 
   const customer = useMemo(
     () => findCustomer(customerId) || (locked ? preselected : undefined),
@@ -157,6 +184,7 @@ export function VisitFormPage() {
           evidences: await allPending(),
         })
         setSaved(true)
+        await draft.clear()
         navigate('/visitas', { replace: true })
         return
       }
@@ -212,6 +240,7 @@ export function VisitFormPage() {
           })
           setError('Visita guardada. Las fotos quedaron en cola para reintentar.')
           setSaved(true)
+          await draft.clear()
           navigate('/visitas', { replace: true })
           return
         }
@@ -220,6 +249,7 @@ export function VisitFormPage() {
 
       void flushPendingVisits(supabase).catch(() => undefined)
       setSaved(true)
+      await draft.clear()
       navigate('/visitas', { replace: true })
     } catch (err) {
       try {
@@ -234,6 +264,7 @@ export function VisitFormPage() {
           evidences: await allPending(),
         })
         setSaved(true)
+        await draft.clear()
         navigate('/visitas', { replace: true })
       } catch {
         setError(err instanceof Error ? err.message : 'No se pudo guardar la visita.')
@@ -262,6 +293,27 @@ export function VisitFormPage() {
           </div>
         </div>
       </header>
+
+      {draft.restored ? (
+        <div className="ap-offline" style={{ margin: '0 0 12px', justifyContent: 'space-between', gap: 8 }}>
+          <span>Recuperamos lo que estabas registrando.</span>
+          <button
+            type="button"
+            className="ap-linkbtn"
+            onClick={() => {
+              void draft.discard()
+              setOutcome('Realizada')
+              setNote('')
+              setFiles([])
+              setSelfie(null)
+              setForceUnverified(false)
+              if (!locked) setCustomerId('')
+            }}
+          >
+            Descartar
+          </button>
+        </div>
+      ) : null}
 
       <form onSubmit={onSubmit}>
         <div className="ap-card ap-pad" style={{ marginBottom: 14 }}>
@@ -404,27 +456,17 @@ export function VisitFormPage() {
           </div>
         </fieldset>
 
-        <div className="ap-field">
-          <label className="ap-label" htmlFor="visit-selfie">
-            Selfie de check-in <span>*</span>
-          </label>
-          <input
-            id="visit-selfie"
-            className="ap-input"
-            type="file"
-            accept="image/*"
-            capture="user"
-            onChange={(event) => {
-              setSelfie(event.target.files?.[0] || null)
-              setSaved(false)
-            }}
-          />
-          <p className="ap-list-sub" style={{ marginTop: 8 }}>
-            {selfie
-              ? `Selfie lista: ${selfie.name}`
-              : 'Obligatoria. Foto tuya en el establecimiento (cámara frontal).'}
-          </p>
-        </div>
+        <PhotoField
+          slotId="visita:selfie"
+          label="Selfie de check-in *"
+          hint="Obligatoria. Foto tuya en el establecimiento (cámara frontal)."
+          facing="user"
+          value={selfie}
+          onChange={(file) => {
+            setSelfie(file)
+            setSaved(false)
+          }}
+        />
 
         <div className="ap-field">
           <label className="ap-label" htmlFor="visit-note">
@@ -442,28 +484,17 @@ export function VisitFormPage() {
           />
         </div>
 
-        <div className="ap-field">
-          <label className="ap-label" htmlFor="visit-photos">
-            Fotos del local
-          </label>
-          <input
-            id="visit-photos"
-            className="ap-input"
-            type="file"
-            accept="image/*"
-            capture="environment"
-            multiple
-            onChange={(event) => {
-              setFiles(Array.from(event.target.files || []).slice(0, 5))
-              setSaved(false)
-            }}
-          />
-          <p className="ap-list-sub" style={{ marginTop: 8 }}>
-            {files.length > 0
-              ? `${files.length} foto${files.length === 1 ? '' : 's'} del local`
-              : 'Recomendado: fachada / interior (meta ≥ 3 en total con selfie).'}
-          </p>
-        </div>
+        <PhotoGalleryField
+          slotId="visita:fotos"
+          label="Fotos del local"
+          hint="Recomendado: fachada / interior (meta ≥ 3 en total con selfie)."
+          limit={5}
+          value={files}
+          onChange={(next) => {
+            setFiles(next)
+            setSaved(false)
+          }}
+        />
 
         {error ? <p className="ap-error is-visible">{error}</p> : null}
 

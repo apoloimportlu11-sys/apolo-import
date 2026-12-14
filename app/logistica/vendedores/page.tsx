@@ -1,5 +1,13 @@
 "use client";
 
+import { useStaffBreaks } from "@/components/logistica/StaffBreaksProvider";
+import {
+  breakDurationMinutes,
+  breakOverdueMinutes,
+  breakRemainingMinutes,
+  formatBreakClock,
+  isBreakActive,
+} from "@/lib/logistics/staff-breaks";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Copy, Plus, RefreshCw } from "lucide-react";
@@ -72,6 +80,7 @@ export default function LogisticaVendedoresPage() {
   const [badge, setBadge] = useState<StaffRow | null>(null);
   const [routesToday, setRoutesToday] = useState<Record<string, RouteProgress>>({});
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("todos");
+  const { byUser: breakByUser, now: breakNow } = useStaffBreaks();
 
   const load = useCallback(async () => {
     if (roleLoading) return;
@@ -404,6 +413,7 @@ export default function LogisticaVendedoresPage() {
               (role === "supervisor" && (row.role === "vendor" || row.role === "repartidor"));
             const isDriver = row.role === "repartidor";
             const routeInfo = routesToday[row.id];
+            const rowBreak = breakByUser.get(row.id);
             return (
               <li key={row.id} className="rounded-md border border-[var(--logistica-line)] bg-[var(--logistica-surface)] p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -430,6 +440,25 @@ export default function LogisticaVendedoresPage() {
                           : "Sin ruta hoy"}
                       {row.photo_url ? " · Carnet con foto" : " · Carnet sin foto"}
                     </p>
+                    {rowBreak && (isBreakActive(rowBreak) || rowBreak.counts) ? (
+                      <p className="mt-1.5 text-xs">
+                        {isBreakActive(rowBreak) ? (
+                          breakOverdueMinutes(rowBreak, breakNow) > 0 ? (
+                            <span className="inline-flex rounded-full bg-[var(--logistica-red-soft)] px-2 py-0.5 font-semibold text-[var(--logistica-red)]">
+                              Receso excedido +{breakOverdueMinutes(rowBreak, breakNow)} min
+                            </span>
+                          ) : (
+                            <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">
+                              En receso · quedan {breakRemainingMinutes(rowBreak, breakNow)} min (vuelve {formatBreakClock(rowBreak.plannedEndAt)})
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-[var(--logistica-muted)]">
+                            Almorzó {formatBreakClock(rowBreak.startedAt)}–{rowBreak.endedAt ? formatBreakClock(rowBreak.endedAt) : ""} · {breakDurationMinutes(rowBreak)} min
+                          </span>
+                        )}
+                      </p>
+                    ) : null}
                   </div>
                   <span className="rounded-full bg-[var(--logistica-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--logistica-ink)]">
                     {status}

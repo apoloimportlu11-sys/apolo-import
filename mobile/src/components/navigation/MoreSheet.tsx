@@ -4,6 +4,7 @@ import { Icon, type IconName } from '../ui/Icon.tsx'
 import { ThemeSwitch } from '../ui/ThemeSwitch.tsx'
 
 const links: { to: string; label: string; icon: IconName }[] = [
+  { to: '/recorrido', label: 'Mi recorrido', icon: 'navigation' },
   { to: '/visitas', label: 'Visitas', icon: 'clipboard' },
   { to: '/pedidos', label: 'Pedidos', icon: 'bag' },
   { to: '/reparto', label: 'Reparto', icon: 'bag' },
