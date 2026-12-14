@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { Icon } from '../../components/ui/Icon.tsx'
+import { createBaseMap, type BaseMap } from '../../components/map/baseMap.ts'
 import { formatClock, formatDurationMin } from '../../components/break/format.ts'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { useBreak } from '../../hooks/useBreak.tsx'
@@ -40,6 +41,7 @@ export function TrailPage() {
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.LayerGroup | null>(null)
   const fittedRef = useRef(false)
+  const baseRef = useRef<BaseMap | null>(null)
 
   const load = useCallback(async () => {
     const supabase = getSupabase()
@@ -96,19 +98,16 @@ export function TrailPage() {
   useEffect(() => {
     const node = mapNode.current
     if (!node) return
-    const map = L.map(node, { zoomControl: true }).setView(DEFAULT_CENTER, 13)
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
-      maxZoom: 19,
-    }).addTo(map)
-    layerRef.current = L.layerGroup().addTo(map)
-    mapRef.current = map
+    const base = createBaseMap(node, { center: DEFAULT_CENTER, zoom: 13 })
+    layerRef.current = L.layerGroup().addTo(base.map)
+    mapRef.current = base.map
+    baseRef.current = base
     return () => {
-      map.remove()
+      base.destroy()
       mapRef.current = null
       layerRef.current = null
-    }
-  }, [])
+      baseRef.current = null
+    }  }, [])
 
   useEffect(() => {
     const map = mapRef.current
@@ -138,7 +137,7 @@ export function TrailPage() {
         .addTo(layer)
     })
 
-    if (!fittedRef.current && bounds.isValid()) {
+    if (!fittedRef.current && bounds.isValid() && !baseRef.current?.hasUserMoved()) {
       map.fitBounds(bounds, { padding: [30, 30], maxZoom: 17 })
       fittedRef.current = true
     }

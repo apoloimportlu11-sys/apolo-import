@@ -608,6 +608,8 @@
     .ap-map-card-nav { min-height: 52vh; }
     .ap-leaflet-nav { height: min(58vh, 560px); min-height: 320px; }
     .leaflet-container img { max-width: none; }
+    .leaflet-container { background: #e5e7eb; }
+    .leaflet-tile-container img { image-rendering: auto; }
     .ap-leaflet-pin {
       display: grid; place-items: center;
       width: 32px; height: 32px;

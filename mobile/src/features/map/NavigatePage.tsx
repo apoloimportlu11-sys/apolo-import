@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { Icon } from '../../components/ui/Icon.tsx'
+import { createBaseMap, type BaseMap } from '../../components/map/baseMap.ts'
+import { haversineMeters } from '../../services/geo.ts'
 import { useGps } from '../../hooks/useGps.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
 import {
@@ -29,6 +31,11 @@ export function NavigatePage() {
   const mapNode = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const routeLayerRef = useRef<L.LayerGroup | null>(null)
+  const baseRef = useRef<BaseMap | null>(null)
+  const meMarkerRef = useRef<L.Marker | null>(null)
+  const fittedKeyRef = useRef('')
+  const abortRef = useRef<AbortController | null>(null)
+  const routeOriginRef = useRef<{ lat: number; lng: number; destKey: string } | null>(null)
 
   const [path, setPath] = useState<RoutePath | null>(null)
   const [loading, setLoading] = useState(true)
@@ -42,24 +49,26 @@ export function NavigatePage() {
   useEffect(() => {
     const node = mapNode.current
     if (!node) return
-    const map = L.map(node, { zoomControl: true }).setView(DEFAULT_CENTER, 14)
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
-      maxZoom: 19,
-    }).addTo(map)
-    mapRef.current = map
-    routeLayerRef.current = L.layerGroup().addTo(map)
-    const onResize = () => map.invalidateSize()
-    window.addEventListener('resize', onResize)
-    requestAnimationFrame(onResize)
+    const base = createBaseMap(node, { center: DEFAULT_CENTER, zoom: 14 })
+    baseRef.current = base
+    mapRef.current = base.map
+    routeLayerRef.current = L.layerGroup().addTo(base.map)
     return () => {
-      window.removeEventListener('resize', onResize)
-      map.remove()
+      base.destroy()
+      baseRef.current = null
       mapRef.current = null
       routeLayerRef.current = null
+      meMarkerRef.current = null
+      fittedKeyRef.current = ''
     }
   }, [])
 
+  const destKey = dest ? `${dest.lat},${dest.lng}` : ''
+  const gpsLat = gps.position?.lat
+  const gpsLng = gps.position?.lng
+
+  // La ruta solo se recalcula si cambia el destino o te alejaste >60 m del punto de partida
+  // anterior (antes se recalculaba con cada lectura del GPS y el mapa se reiniciaba).
   useEffect(() => {
     if (!dest) {
       setLoading(false)
@@ -67,48 +76,47 @@ export function NavigatePage() {
       setPath(null)
       return
     }
-    if (!gps.position) {
+    if (gpsLat == null || gpsLng == null) {
       setLoading(true)
       setError(null)
       return
     }
+    const origin = { lat: gpsLat, lng: gpsLng }
+    const last = routeOriginRef.current
+    if (last && last.destKey === destKey && haversineMeters(last, origin) < 60) return
 
+    routeOriginRef.current = { ...origin, destKey }
+    abortRef.current?.abort()
     const ac = new AbortController()
+    abortRef.current = ac
     setLoading(true)
     setError(null)
-    void fetchDrivingRoute(gps.position, dest, ac.signal)
+    void fetchDrivingRoute(origin, dest, ac.signal)
       .then((next) => {
+        if (ac.signal.aborted) return
         setPath(next)
         setLoading(false)
       })
       .catch((err) => {
         if (ac.signal.aborted) return
+        routeOriginRef.current = null
         setError(err instanceof Error ? err.message : 'No se pudo calcular la ruta.')
         setPath(null)
         setLoading(false)
       })
-    return () => ac.abort()
-  }, [dest?.lat, dest?.lng, gps.position?.lat, gps.position?.lng, customer])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destKey, gpsLat, gpsLng, customer])
 
+  useEffect(() => () => abortRef.current?.abort(), [])
+
+  // Destino y línea de ruta. Solo se encuadra la primera vez que llega la ruta de ese destino.
   useEffect(() => {
+    const base = baseRef.current
     const map = mapRef.current
     const layer = routeLayerRef.current
-    if (!map || !layer) return
+    if (!base || !map || !layer) return
     layer.clearLayers()
     const bounds = L.latLngBounds([])
-
-    if (gps.position) {
-      L.marker([gps.position.lat, gps.position.lng], {
-        icon: L.divIcon({
-          className: '',
-          html: '<span class="ap-leaflet-pin is-me"></span>',
-          iconSize: [18, 18],
-          iconAnchor: [9, 9],
-        }),
-        zIndexOffset: 600,
-      }).addTo(layer)
-      bounds.extend([gps.position.lat, gps.position.lng])
-    }
 
     if (dest) {
       L.marker([dest.lat, dest.lng], {
@@ -124,9 +132,7 @@ export function NavigatePage() {
     }
 
     if (path?.points?.length) {
-      const latlngs = path.points.map(
-        (p) => [p.lat, p.lng] as L.LatLngExpression,
-      )
+      const latlngs = path.points.map((p) => [p.lat, p.lng] as L.LatLngExpression)
       L.polyline(latlngs, {
         color: '#C90012',
         weight: 5,
@@ -136,13 +142,36 @@ export function NavigatePage() {
       }).addTo(layer)
       for (const p of path.points) bounds.extend([p.lat, p.lng])
     }
+    if (gpsLat != null && gpsLng != null) bounds.extend([gpsLat, gpsLng])
 
-    if (bounds.isValid()) {
+    const key = `${destKey}|${path ? 'ruta' : 'sin'}`
+    if (bounds.isValid() && fittedKeyRef.current !== key && !base.hasUserMoved()) {
       map.fitBounds(bounds, { padding: [36, 36], maxZoom: 17 })
+      fittedKeyRef.current = key
     }
-    map.invalidateSize()
-  }, [path, gps.position, dest])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, destKey])
 
+  // Tu posición: solo mueve el punto, no el zoom.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || gpsLat == null || gpsLng == null) return
+    const ll: L.LatLngTuple = [gpsLat, gpsLng]
+    if (meMarkerRef.current) {
+      meMarkerRef.current.setLatLng(ll)
+      return
+    }
+    meMarkerRef.current = L.marker(ll, {
+      icon: L.divIcon({
+        className: '',
+        html: '<span class="ap-leaflet-pin is-me"></span>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+      }),
+      zIndexOffset: 600,
+      interactive: false,
+    }).addTo(map)
+  }, [gpsLat, gpsLng])
   const mapsUrl = dest ? googleMapsDirUrl(dest, gps.position) : null
 
   return (

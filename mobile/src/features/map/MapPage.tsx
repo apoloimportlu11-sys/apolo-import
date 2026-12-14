@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { Icon } from '../../components/ui/Icon.tsx'
+import { createBaseMap, type BaseMap } from '../../components/map/baseMap.ts'
 import { useAuth } from '../../hooks/useAuth.tsx'
 import { useGps } from '../../hooks/useGps.tsx'
 import { usePortfolio } from '../../hooks/usePortfolio.tsx'
@@ -37,6 +38,12 @@ export function MapPage() {
   const [selectedId, setSelectedId] = useState<string | null>(focusCliente)
   const mapNode = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
+  const baseRef = useRef<BaseMap | null>(null)
+  const layerRef = useRef<L.LayerGroup | null>(null)
+  const meMarkerRef = useRef<L.Marker | null>(null)
+  const fitKeyRef = useRef('')
+  const focusedIdRef = useRef<string | null>(null)
+  const centeredOnMeRef = useRef(false)
 
   useEffect(() => {
     if (focusCliente) setSelectedId(focusCliente)
@@ -111,25 +118,32 @@ export function MapPage() {
         ? coverageZones[0].name
         : `${coverageZones.length} zonas`
 
+  // Mapa base: se crea una sola vez.
   useEffect(() => {
     const node = mapNode.current
     if (!node) return
-    const map = L.map(node, { zoomControl: true }).setView(DEFAULT_CENTER, 13)
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
-      maxZoom: 19,
-    }).addTo(map)
-    mapRef.current = map
+    const base = createBaseMap(node, { center: DEFAULT_CENTER, zoom: 13 })
+    baseRef.current = base
+    mapRef.current = base.map
+    layerRef.current = L.layerGroup().addTo(base.map)
     return () => {
-      map.remove()
+      base.destroy()
+      baseRef.current = null
       mapRef.current = null
+      layerRef.current = null
+      meMarkerRef.current = null
+      fitKeyRef.current = ''
     }
   }, [])
 
+  // Zonas y pines: se redibujan, pero el encuadre solo se ajusta cuando cambian los datos
+  // y la persona todavía no movió el mapa. Un GPS nuevo ya no toca el zoom.
   useEffect(() => {
+    const base = baseRef.current
     const map = mapRef.current
-    if (!map) return
-    const layer = L.layerGroup().addTo(map)
+    const layer = layerRef.current
+    if (!base || !map || !layer) return
+    layer.clearLayers()
     const bounds = L.latLngBounds([])
 
     for (const zone of coverageZones) {
@@ -163,8 +177,41 @@ export function MapPage() {
       marker.addTo(layer)
       bounds.extend([pin.lat, pin.lng])
     }
-    if (gps.position) {
-      L.marker([gps.position.lat, gps.position.lng], {
+
+    const fitKey = `${coverageZones.map((z) => z.id).join(',')}|${pins.map((p) => p.id).join(',')}`
+    if (bounds.isValid() && fitKey !== fitKeyRef.current && !base.hasUserMoved()) {
+      if (pins.length === 1 && coverageZones.length === 0) {
+        map.setView(bounds.getCenter(), 15)
+      } else {
+        map.fitBounds(bounds, { padding: [28, 28], maxZoom: 16 })
+      }
+      fitKeyRef.current = fitKey
+    } else if (bounds.isValid()) {
+      fitKeyRef.current = fitKey
+    }
+  }, [pins, coverageZones])
+
+  // Ir a un local solo cuando lo eliges (sin alejar el zoom que ya tienes).
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !selectedId || focusedIdRef.current === selectedId) return
+    const focusPin = pins.find((p) => p.id === selectedId)
+    if (!focusPin) return
+    focusedIdRef.current = selectedId
+    map.setView([focusPin.lat, focusPin.lng], Math.max(map.getZoom(), 16))
+  }, [selectedId, pins])
+
+  // Tu posición: solo mueve el punto azul, jamás el zoom.
+  useEffect(() => {
+    const base = baseRef.current
+    const map = mapRef.current
+    const layer = layerRef.current
+    if (!base || !map || !layer || !gps.position) return
+    const ll: L.LatLngTuple = [gps.position.lat, gps.position.lng]
+    if (meMarkerRef.current) {
+      meMarkerRef.current.setLatLng(ll)
+    } else {
+      meMarkerRef.current = L.marker(ll, {
         icon: L.divIcon({
           className: '',
           html: '<span class="ap-leaflet-pin is-me"></span>',
@@ -172,25 +219,19 @@ export function MapPage() {
           iconAnchor: [9, 9],
         }),
         zIndexOffset: 500,
-      }).addTo(layer)
-      bounds.extend([gps.position.lat, gps.position.lng])
+        interactive: false,
+      }).addTo(map)
     }
-    const focusPin = selectedId ? pins.find((p) => p.id === selectedId) : null
-    if (focusPin) {
-      map.setView([focusPin.lat, focusPin.lng], 16)
-    } else if (pins.length === 0 && !coverageZones.length && gps.position) {
-      map.setView([gps.position.lat, gps.position.lng], 15)
-    } else if (pins.length === 1 && coverageZones.length === 0) {
-      map.setView(bounds.getCenter(), 15)
-    } else if (bounds.isValid()) {
-      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 16 })
+    if (
+      !centeredOnMeRef.current &&
+      pins.length === 0 &&
+      coverageZones.length === 0 &&
+      !base.hasUserMoved()
+    ) {
+      centeredOnMeRef.current = true
+      map.setView(ll, 15)
     }
-    map.invalidateSize()
-    return () => {
-      layer.remove()
-    }
-  }, [pins, gps.position, coverageZones, selectedId])
-
+  }, [gps.position, pins.length, coverageZones.length])
   return (
     <section className="ap-screen">
       <header className="ap-head">
